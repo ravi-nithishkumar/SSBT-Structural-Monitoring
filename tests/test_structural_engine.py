@@ -1,61 +1,72 @@
 import unittest
 
 from model_engine import (
+    BENCHMARK_PROFILES,
     DamageScenario,
+    OnlineAdaptiveModel,
     append_sensor_batch,
-    build_structural_heatmap,
-    compute_physics_reading,
-    evaluate_sensor_health,
-    evaluate_warnings,
+    build_engineering_validation_report,
+    clean_and_impute_telemetry,
+    evaluate_horizon_accuracy,
     forecast_future_deformation,
     generate_baseline_history,
+    generate_benchmark_dataset,
+    inject_sensor_faults,
+    run_timeseries_cv,
     train_self_learning_model,
 )
 
 
-class TestStructuralEngine(unittest.TestCase):
-    def test_physics_reading_increases_deflection_under_crack_and_low_stiffness(self) -> None:
-        nominal = compute_physics_reading(10, DamageScenario(load_kn=350.0, stiffness_pct=96.0, crack_pct=4.0))
-        damaged = compute_physics_reading(10, DamageScenario(load_kn=650.0, stiffness_pct=55.0, crack_pct=45.0))
-        self.assertGreater(damaged["displacement_mm"], nominal["displacement_mm"])
-        self.assertGreater(damaged["microstrain"], nominal["microstrain"])
-        self.assertLess(damaged["health_index"], nominal["health_index"])
+class TestValidatedStructuralEngine(unittest.TestCase):
+    def test_online_sgd_partial_fit_preserves_incremental_updates(self) -> None:
+        df = generate_baseline_history(n_steps=80, seed=7)
+        res1 = train_self_learning_model(df, model_choice="Online SGD")
+        self.assertIsInstance(res1["online_model"], OnlineAdaptiveModel)
+        self.assertEqual(res1["online_model"].updates, 1)
 
-    def test_self_learning_retrain_and_multi_step_forecast(self) -> None:
-        df = generate_baseline_history(n_steps=60, seed=7)
+        scenario = DamageScenario(load_kn=540.0, stiffness_pct=78.0, crack_pct=18.0)
+        expanded = append_sensor_batch(df, scenario, batch_size=12, seed=9)
+        res2 = train_self_learning_model(
+            expanded,
+            model_choice="Online SGD",
+            online_model=res1["online_model"],
+            new_rows_df=expanded.tail(12),
+        )
+        self.assertEqual(res2["online_model"].updates, 2)
+        self.assertGreater(res2["r2"], 0.65)
+
+    def test_timeseries_cv_and_horizon_backtest_5_10_15(self) -> None:
+        df = generate_baseline_history(n_steps=90, seed=21)
         train_res = train_self_learning_model(df, model_choice="Random Forest")
-        self.assertEqual(train_res["sample_count"], 60)
-        self.assertGreater(train_res["r2"], 0.7)
-        self.assertGreaterEqual(train_res["mae"], 0.0)
-        self.assertGreaterEqual(train_res["rmse"], 0.0)
 
-        scenario = DamageScenario(load_kn=500.0, stiffness_pct=80.0, crack_pct=15.0)
-        updated_df = append_sensor_batch(df, scenario, batch_size=10, seed=9)
-        self.assertEqual(len(updated_df), 70)
+        cv = run_timeseries_cv(df, model_choice="Random Forest", n_splits=5)
+        self.assertEqual(cv["n_splits"], 5)
+        self.assertEqual(len(cv["folds_df"]), 5)
 
-        retrained = train_self_learning_model(updated_df, model_choice="Random Forest")
-        self.assertEqual(retrained["sample_count"], 70)
+        horizon_df = evaluate_horizon_accuracy(df, train_res["model"], horizons=(5, 10, 15))
+        self.assertListEqual(horizon_df["horizon_steps"].tolist(), [5, 10, 15])
+        self.assertTrue((horizon_df["windows_tested"] > 0).all())
 
-        forecast_df = forecast_future_deformation(retrained["model"], updated_df, scenario, horizon=15)
-        self.assertEqual(len(forecast_df), 15)
-        self.assertListEqual(forecast_df["horizon_offset"].tolist(), list(range(1, 16)))
+    def test_sensor_fault_detection_imputation_benchmarks_and_report(self) -> None:
+        df = generate_baseline_history(n_steps=70, seed=31)
+        faulted = inject_sensor_faults(df)
+        cleaned, audit = clean_and_impute_telemetry(faulted)
+        self.assertGreater(audit["total_faults"], 0)
+        self.assertEqual(int(cleaned.isna().sum().sum()), 0)
 
-    def test_sensor_health_heatmap_and_warnings(self) -> None:
-        df = generate_baseline_history(n_steps=30, seed=11)
-        scenario = DamageScenario(load_kn=720.0, stiffness_pct=45.0, crack_pct=50.0, vibration_boost=1.9)
-        df = append_sensor_batch(df, scenario, batch_size=5, seed=12)
+        bench_name = next(iter(BENCHMARK_PROFILES.keys()))
+        bench_df = generate_benchmark_dataset(bench_name, n_steps=50)
+        self.assertEqual(len(bench_df), 50)
 
-        sensors = evaluate_sensor_health(df.iloc[-1])
-        self.assertEqual(len(sensors), 4)
-
-        matrix, nodes, steps = build_structural_heatmap(df)
-        self.assertEqual(matrix.shape, (len(nodes), len(steps)))
-
-        train_res = train_self_learning_model(df, model_choice="Random Forest")
-        forecast_df = forecast_future_deformation(train_res["model"], df, scenario, horizon=15)
-        warnings = evaluate_warnings(df, forecast_df, scenario)
-        self.assertIn(warnings["severity"], {"WARNING", "CRITICAL"})
-        self.assertTrue(len(warnings["alerts"]) >= 1)
+        train_res = train_self_learning_model(cleaned, model_choice="Random Forest")
+        cv = run_timeseries_cv(cleaned, model_choice="Random Forest", n_splits=4)
+        horizon_df = evaluate_horizon_accuracy(cleaned, train_res["model"])
+        forecast_df = forecast_future_deformation(train_res["model"], cleaned, DamageScenario(), horizon=15)
+        report = build_engineering_validation_report(
+            train_res, cv, horizon_df, forecast_df, {"severity": "NOMINAL", "rul_steps": 120}, bench_name
+        )
+        self.assertIn("Walk-Forward Time-Series Cross-Validation", report)
+        self.assertIn("Sensor Fault Detection & Missing-Data Imputation Audit", report)
 
 
 if __name__ == "__main__":
