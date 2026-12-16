@@ -371,6 +371,7 @@
 
   function initApp() {
     const state = {
+      structureType: 'Bridge',
       rawHistory: generateBaseline(90),
       newBatch: null,
       sgdState: createOnlineSgdState(),
@@ -390,7 +391,7 @@
       el('ctrl-stiffness').value = state.scenario.stiffnessPct;
       el('val-stiffness').textContent = `${state.scenario.stiffnessPct}%`;
       el('ctrl-load').value = state.scenario.loadKn;
-      el('val-load').textContent = `${state.scenario.loadKn} kN`;
+      el('val-load').textContent = `${(state.scenario.loadKn * 1000).toLocaleString('en-US')} N`;
       el('ctrl-vib').value = state.scenario.vibrationBoost;
       el('val-vib').textContent = `${state.scenario.vibrationBoost.toFixed(2)}x`;
       el('ctrl-deg').value = state.scenario.degradationRate;
@@ -481,7 +482,7 @@
       el('kpi-r2').textContent = cv.meanR2.toFixed(4);
       el('kpi-samples').textContent = String(cleaned.length);
       el('kpi-rul').textContent = `${rul} steps`;
-      el('twin-meta-caption').textContent = `Stiffness: ${(latest.stiffness_ratio * 100).toFixed(1)}% | Crack: ${state.scenario.crackPct}% | Load: ${latest.load_kn.toFixed(0)} kN`;
+      el('twin-meta-caption').textContent = `${state.structureType} Twin | Stiffness: ${(latest.stiffness_ratio * 100).toFixed(1)}% | Crack: ${state.scenario.crackPct}% | Load: ${(latest.load_kn * 1000).toLocaleString('en-US')} N`;
 
       // Sensors + Fault audit
       const sStatus = (v, w, c) => (v >= c ? 'CRITICAL' : v >= w ? 'WARNING' : 'ONLINE');
@@ -561,19 +562,40 @@
     function renderCharts(latest, cleaned, fullEval, forecast, horizonBacktest, predictFn) {
       const dark = { paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(7,11,20,0.45)', font: { color: '#e2e8f0', size: 11 }, margin: { l: 42, r: 14, t: 32, b: 34 } };
 
-      const xs = Array.from({ length: 13 }, (_, i) => (i * 100) / 12);
-      const sag = Math.min(4.2, latest.displacement_mm * 0.22);
-      const zDeck = xs.map((x) => -sag * Math.sin((Math.PI * x) / 100));
-      const zTop = zDeck.map((z) => 8 + z * 0.85);
-      const stress = xs.map((x) => Math.sin((Math.PI * x) / 100) * (latest.displacement_mm / CRIT_LIMIT_MM + state.scenario.crackPct / 120));
+      if (state.structureType === 'Building') {
+        const nFloors = 6, flH = 4, wX = 16, dY = 14;
+        const sway = Math.min(3.8, latest.displacement_mm * 0.19);
+        const zs = Array.from({ length: nFloors + 1 }, (_, f) => f * flH);
+        const cols = [[0, 0], [wX, 0], [wX, dY], [0, dY]];
+        const traces = cols.map(([cx, cy], idx) => {
+          const xsB = zs.map((z) => cx + sway * Math.pow(z / (nFloors * flH), 1.25));
+          const stB = zs.map((z) => (z / (nFloors * flH)) * (latest.displacement_mm / CRIT_LIMIT_MM + state.scenario.crackPct / 120));
+          return { x: xsB, y: zs.map(() => cy), z: zs, type: 'scatter3d', mode: 'lines+markers', name: 'Columns', showlegend: idx === 0, line: { width: 7, color: stB, colorscale: 'Turbo', cmin: 0, cmax: 1.2 }, marker: { size: 4, color: stB, colorscale: 'Turbo' } };
+        });
+        const bx = [], by = [], bz = [];
+        for (let f = 1; f <= nFloors; f++) {
+          const zf = f * flH, dx = sway * Math.pow(zf / (nFloors * flH), 1.25);
+          [[dx, 0], [wX + dx, 0], [wX + dx, dY], [dx, dY], [dx, 0]].forEach(([rx, ry]) => { bx.push(rx); by.push(ry); bz.push(zf); });
+          bx.push(null); by.push(null); bz.push(null);
+        }
+        traces.push({ x: bx, y: by, z: bz, type: 'scatter3d', mode: 'lines', name: 'Floor Slabs', line: { width: 4, color: '#38bdf8' } });
+        traces.push({ x: [-5, sway], y: [dY / 2, dY / 2], z: [nFloors * flH, nFloors * flH], type: 'scatter3d', mode: 'lines+markers+text', text: [`Load ${(latest.load_kn * 1000).toLocaleString('en-US')} N`, ''], name: 'Load', line: { width: 6, color: '#f43f5e' }, marker: { size: 5, color: '#f43f5e' } });
+        Plotly.react('plot-3d', traces, { ...dark, margin: { l: 0, r: 0, t: 20, b: 0 }, scene: { xaxis: { title: 'Width (m)', range: [-6, 22] }, yaxis: { title: 'Depth (m)', range: [-2, 16] }, zaxis: { title: 'Elevation (m)', range: [0, 27] }, aspectmode: 'manual', aspectratio: { x: 1.1, y: 1.0, z: 1.3 } } });
+      } else {
+        const xs = Array.from({ length: 13 }, (_, i) => (i * 100) / 12);
+        const sag = Math.min(4.2, latest.displacement_mm * 0.22);
+        const zDeck = xs.map((x) => -sag * Math.sin((Math.PI * x) / 100));
+        const zTop = zDeck.map((z) => 8 + z * 0.85);
+        const stress = xs.map((x) => Math.sin((Math.PI * x) / 100) * (latest.displacement_mm / CRIT_LIMIT_MM + state.scenario.crackPct / 120));
 
-      Plotly.react('plot-3d', [
-        { x: xs, y: xs.map(() => 0), z: zDeck, type: 'scatter3d', mode: 'lines+markers', name: 'Front Girder', line: { width: 7, color: stress, colorscale: 'Turbo', cmin: 0, cmax: 1.2 }, marker: { size: 4, color: stress, colorscale: 'Turbo' } },
-        { x: xs, y: xs.map(() => 12), z: zDeck, type: 'scatter3d', mode: 'lines+markers', name: 'Rear Girder', line: { width: 7, color: stress, colorscale: 'Turbo', cmin: 0, cmax: 1.2 }, marker: { size: 4, color: stress, colorscale: 'Turbo' } },
-        { x: xs.slice(1, -1), y: xs.slice(1, -1).map(() => 0), z: zTop.slice(1, -1), type: 'scatter3d', mode: 'lines', showlegend: false, line: { width: 4, color: '#38bdf8' } },
-        { x: xs.slice(1, -1), y: xs.slice(1, -1).map(() => 12), z: zTop.slice(1, -1), type: 'scatter3d', mode: 'lines', showlegend: false, line: { width: 4, color: '#38bdf8' } },
-        { x: [50, 50], y: [6, 6], z: [zDeck[6] + 4.5, zDeck[6] + 0.4], type: 'scatter3d', mode: 'lines+markers+text', text: [`Load ${latest.load_kn.toFixed(0)} kN`, ''], name: 'Load', line: { width: 6, color: '#f43f5e' }, marker: { size: 5, color: '#f43f5e' } },
-      ], { ...dark, margin: { l: 0, r: 0, t: 20, b: 0 }, scene: { xaxis: { title: 'Span (m)' }, yaxis: { title: 'Width (m)' }, zaxis: { title: 'Profile', range: [-8, 10] }, aspectmode: 'manual', aspectratio: { x: 2.2, y: 0.7, z: 0.8 } } });
+        Plotly.react('plot-3d', [
+          { x: xs, y: xs.map(() => 0), z: zDeck, type: 'scatter3d', mode: 'lines+markers', name: 'Front Girder', line: { width: 7, color: stress, colorscale: 'Turbo', cmin: 0, cmax: 1.2 }, marker: { size: 4, color: stress, colorscale: 'Turbo' } },
+          { x: xs, y: xs.map(() => 12), z: zDeck, type: 'scatter3d', mode: 'lines+markers', name: 'Rear Girder', line: { width: 7, color: stress, colorscale: 'Turbo', cmin: 0, cmax: 1.2 }, marker: { size: 4, color: stress, colorscale: 'Turbo' } },
+          { x: xs.slice(1, -1), y: xs.slice(1, -1).map(() => 0), z: zTop.slice(1, -1), type: 'scatter3d', mode: 'lines', showlegend: false, line: { width: 4, color: '#38bdf8' } },
+          { x: xs.slice(1, -1), y: xs.slice(1, -1).map(() => 12), z: zTop.slice(1, -1), type: 'scatter3d', mode: 'lines', showlegend: false, line: { width: 4, color: '#38bdf8' } },
+          { x: [50, 50], y: [6, 6], z: [zDeck[6] + 4.5, zDeck[6] + 0.4], type: 'scatter3d', mode: 'lines+markers+text', text: [`Load ${(latest.load_kn * 1000).toLocaleString('en-US')} N`, ''], name: 'Load', line: { width: 6, color: '#f43f5e' }, marker: { size: 5, color: '#f43f5e' } },
+        ], { ...dark, margin: { l: 0, r: 0, t: 20, b: 0 }, scene: { xaxis: { title: 'Span (m)' }, yaxis: { title: 'Width (m)' }, zaxis: { title: 'Profile', range: [-8, 10] }, aspectmode: 'manual', aspectratio: { x: 2.2, y: 0.7, z: 0.8 } } });
+      }
 
       Plotly.react('plot-gauge', [{
         type: 'indicator', mode: 'gauge+number+delta', value: latest.displacement_mm, delta: { reference: SAFE_LIMIT_MM }, title: { text: 'Midspan Deflection (mm)' },
@@ -625,6 +647,7 @@
       Plotly.react('plot-importance', [{ x: imp.map((v) => Number((v / sumImp).toFixed(3))), y: FEATURES, type: 'bar', orientation: 'h', marker: { color: '#06b6d4' } }], { ...dark, margin: { l: 135, r: 16, t: 30, b: 30 }, title: 'Feature Importance Drivers' });
     }
 
+    el('structure-select').addEventListener('change', (e) => { state.structureType = e.target.value; renderAll(); });
     el('model-select').addEventListener('change', (e) => { state.modelMode = e.target.value; renderAll(); });
     el('benchmark-select').addEventListener('change', (e) => { state.benchmarkKey = e.target.value; renderAll(); });
     ['crack', 'stiffness', 'load', 'vib', 'deg'].forEach((key) => {

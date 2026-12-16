@@ -37,6 +37,14 @@
         <h2>&#127899; Twin &amp; ML Controls</h2>
 
         <div class="control-group">
+          <label for="structure-select">Active Structure Twin</label>
+          <select id="structure-select">
+            <option value="Bridge" selected>3D Bridge Truss Span (100 m)</option>
+            <option value="Building">3D 6-Story Frame Building (24 m)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
           <label for="model-select">Learning Paradigm &amp; Model</label>
           <select id="model-select">
             <option value="Online SGD" selected>Online SGD (Incremental Updates)</option>
@@ -59,7 +67,7 @@
           <input type="range" id="ctrl-stiffness" min="30" max="100" step="1" value="90">
         </div>
         <div class="slider-block">
-          <div class="slider-label"><span>Applied Load</span><strong id="val-load">430 kN</strong></div>
+          <div class="slider-label"><span>Applied Load</span><strong id="val-load">430,000 N</strong></div>
           <input type="range" id="ctrl-load" min="120" max="850" step="10" value="430">
         </div>
         <div class="slider-block">
