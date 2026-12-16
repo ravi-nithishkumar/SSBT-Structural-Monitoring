@@ -80,8 +80,9 @@
         </div>
 
         <hr class="divider">
-        <h3>&#128260; Stream &amp; Fault Lab</h3>
-        <button type="button" id="ingest-10-btn" class="btn-primary">Ingest +10 Steps (Online/Batch)</button>
+        <h3>&#128260; Stream, Fault &amp; Demo Lab</h3>
+        <button type="button" id="run-demo-btn" class="btn-primary">&#9654; Run Live Demo (Damage + Retrain + Validate)</button>
+        <button type="button" id="ingest-10-btn" class="btn-sec">Ingest +10 Steps (Online/Batch)</button>
         <button type="button" id="inject-fault-btn" class="btn-warn">Inject Sensor Faults (NaN/Flatline/Spike)</button>
         <button type="button" id="auto-stream-btn" class="btn-sec">Start Live Telemetry Stream</button>
         <button type="button" id="reset-btn" class="btn-ghost">Reset Baseline History</button>
@@ -93,6 +94,7 @@
       </aside>
 
       <div class="dashboard-content">
+        <div id="demo-status-banner" class="fault-banner clean" hidden></div>
         <section class="panel-card">
           <div class="panel-head">
             <h2>2. Interactive 3D Bridge Digital Twin</h2>
@@ -150,6 +152,12 @@
             </select>
           </div>
           <small id="benchmark-desc" class="bench-desc"></small>
+          <div class="kpi-row-4">
+            <div class="kpi-card"><span>Independent Test Samples</span><strong id="ind-samples">--</strong></div>
+            <div class="kpi-card"><span>Zero-Shot Ind. MAE</span><strong id="ind-mae">--</strong></div>
+            <div class="kpi-card"><span>Zero-Shot Ind. RMSE</span><strong id="ind-rmse">--</strong></div>
+            <div class="kpi-card"><span>Zero-Shot Ind. R&sup2;</span><strong id="ind-r2">--</strong></div>
+          </div>
           <div class="grid-2-equal">
             <div id="plot-avp" class="plot-box plot-md"></div>
             <div id="plot-heatmap" class="plot-box plot-md"></div>

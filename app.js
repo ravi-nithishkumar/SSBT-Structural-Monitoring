@@ -1,4 +1,10 @@
-(function () {
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.SsbtSimApp = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   const SAFE_LIMIT_MM = 12.0;
   const CRIT_LIMIT_MM = 18.0;
   const WARN_VIB = 4.5;
@@ -56,10 +62,10 @@
     const rows = [];
     let prev = 3.6;
     for (let step = 1; step <= n; step++) {
-      const load = 280 + 210 * (0.5 + 0.5 * Math.sin(step * 0.22));
-      const stiff = 96 - Math.min(34, step * 0.28);
-      const crack = Math.min(40, Math.max(2, (step - 15) * 0.42));
-      const vibBoost = step < 50 ? 1.0 : 1.25;
+      const load = 200 + 420 * (0.5 + 0.5 * Math.sin(step * 0.41));
+      const stiff = 96 - 38 * (0.5 - 0.5 * Math.cos(step * 0.19)) - Math.min(12, step * 0.12);
+      const crack = Math.min(44, 2 + 30 * (0.5 - 0.5 * Math.cos(step * 0.17)) + step * 0.12);
+      const vibBoost = 1.0 + 0.35 * (0.5 - 0.5 * Math.cos(step * 0.23));
       const r = computePhysicsReading(step, { loadKn: load, stiffnessPct: stiff, crackPct: crack, vibrationBoost: vibBoost, degradationRate: 0.003 }, prev);
       prev = r.displacement_mm;
       rows.push(r);
@@ -152,17 +158,49 @@
       }
     });
 
-    const totalFaults = nanCount + (flatlineHits >= 2 ? flatlineHits : 0) + spikeHits;
+    // Rolling Z-score statistical anomaly detection
+    let anomalyHits = 0;
+    ['microstrain', 'vibration_mms', 'load_kn'].forEach((col) => {
+      for (let i = 10; i < cleaned.length; i++) {
+        const win = cleaned.slice(i - 10, i).map((r) => r[col]).filter((v) => !Number.isNaN(v));
+        if (win.length < 5) continue;
+        const mean = win.reduce((a, b) => a + b, 0) / win.length;
+        const std = Math.max(1e-3, Math.sqrt(win.reduce((a, b) => a + (b - mean) * (b - mean), 0) / win.length));
+        if (!Number.isNaN(cleaned[i][col]) && Math.abs(cleaned[i][col] - mean) / std > 3.2) {
+          anomalyHits++;
+        }
+      }
+    });
+
+    const totalFaults = nanCount + (flatlineHits >= 2 ? flatlineHits : 0) + spikeHits + anomalyHits;
     return {
       cleaned,
       audit: {
         nanCount,
         flatlineHits: flatlineHits >= 2 ? flatlineHits : 0,
         spikeHits,
+        anomalyHits,
         totalFaults,
-        status: totalFaults > 0 ? 'FAULTS DETECTED & RECOVERED' : 'ALL CHANNELS CLEAN',
+        status: totalFaults > 0 ? 'FAULTS & ANOMALIES RECOVERED' : 'ALL CHANNELS CLEAN',
       },
     };
+  }
+
+  function generateIndependentDataset(n = 50) {
+    const rows = [];
+    let prev = 3.2;
+    for (let s = 1; s <= n; s++) {
+      const r = computePhysicsReading(s + 500, {
+        loadKn: 240 + 290 * Math.abs(Math.cos(s * 0.17)),
+        stiffnessPct: Math.max(45, 94 - s * 0.55),
+        crackPct: Math.min(48, 3 + s * 0.62),
+        vibrationBoost: 1 + Math.max(0, (s - 20) * 0.018),
+        degradationRate: 0.0045,
+      }, prev);
+      prev = r.displacement_mm;
+      rows.push(r);
+    }
+    return rows;
   }
 
   // Genuine Online SGD (preserves running scaler stats & weights across incremental partial_fit batches)
@@ -255,29 +293,33 @@
   }
 
   function fitBatchPredictor(rows, mode) {
-    const targets = rows.map((r) => r.displacement_mm);
+    // Hybrid Linear Extrapolator + Decision Tree Residual Ensemble
+    const linearSgd = createOnlineSgdState();
+    const linearPredict = partialFitOnlineSgd(linearSgd, rows, 24, 0.05);
+    const residuals = rows.map((r) => r.displacement_mm - linearPredict(r));
     const n = rows.length;
+
     if (mode === 'Gradient Boosted Trees') {
-      const baseMean = targets.reduce((a, b) => a + b, 0) / n;
-      let res = targets.map((t) => t - baseMean);
+      let rem = [...residuals];
       const trees = [];
       for (let m = 0; m < 10; m++) {
-        const tree = buildTree(rows, res, 0, 3);
+        const tree = buildTree(rows, rem, 0, 3);
         trees.push(tree);
-        res = res.map((v, idx) => v - 0.25 * predictTree(tree, rows[idx]));
+        rem = rem.map((v, idx) => v - 0.3 * predictTree(tree, rows[idx]));
       }
-      return (row) => baseMean + trees.reduce((s, tr) => s + 0.25 * predictTree(tr, row), 0);
+      return (row) => Math.max(0.2, linearPredict(row) + trees.reduce((s, tr) => s + 0.3 * predictTree(tr, row), 0));
     }
+
     const trees = [];
     for (let t = 0; t < 12; t++) {
       const bRows = [], bT = [];
       for (let i = 0; i < n; i++) {
         const idx = (i * 7 + t * 13) % n;
-        bRows.push(rows[idx]); bT.push(targets[idx]);
+        bRows.push(rows[idx]); bT.push(residuals[idx]);
       }
       trees.push(buildTree(bRows, bT, 0, 5));
     }
-    return (row) => trees.reduce((s, tr) => s + predictTree(tr, row), 0) / trees.length;
+    return (row) => Math.max(0.2, linearPredict(row) + trees.reduce((s, tr) => s + predictTree(tr, row), 0) / trees.length);
   }
 
   function calcMetrics(rows, predict) {
@@ -444,6 +486,8 @@
       const elapsed = performance.now() - t0;
       const holdout = calcMetrics(testRows.length ? testRows : cleaned, predictFn);
       const fullEval = calcMetrics(cleaned, predictFn);
+      const independentRows = generateIndependentDataset(50);
+      const indEval = calcMetrics(independentRows, predictFn);
       const cv = runTimeSeriesCv(cleaned, state.modelMode, 5);
       const horizonBacktest = evaluateHorizonBacktest(cleaned, predictFn);
       const forecast = forecastFuture(predictFn, cleaned, state.scenario, 15);
@@ -497,10 +541,10 @@
       const fBanner = el('fault-audit-banner');
       if (audit.totalFaults > 0) {
         fBanner.className = 'fault-banner recovered';
-        fBanner.textContent = `Sensor Fault Handler Active: ${audit.status} — Imputed ${audit.nanCount} NaNs, ${audit.flatlineHits} flatline readings, and ${audit.spikeHits} out-of-range spikes via linear interpolation.`;
+        fBanner.textContent = `Sensor Fault & Anomaly Handler: ${audit.status} — Imputed ${audit.nanCount} NaNs, ${audit.flatlineHits} flatline faults, ${audit.spikeHits} spikes, and flagged ${audit.anomalyHits} Z-score drift anomalies.`;
       } else {
         fBanner.className = 'fault-banner clean';
-        fBanner.textContent = 'Sensor Fault Handler: ALL CHANNELS CLEAN (0 NaNs, 0 flatline faults, 0 spikes).';
+        fBanner.textContent = 'Sensor Fault & Anomaly Handler: ALL CHANNELS CLEAN (0 NaNs, 0 flatline faults, 0 spikes, 0 Z-score anomalies).';
       }
 
       // Forecast & Horizon table
@@ -522,12 +566,17 @@
       el('cv-r2').textContent = cv.meanR2.toFixed(4);
       el('cv-tbody').innerHTML = cv.folds.map((f) => `<tr><td>Fold ${f.fold}</td><td>${f.trainSize}</td><td>${f.valSize}</td><td>${f.mae.toFixed(3)}</td><td>${f.rmse.toFixed(3)}</td><td>${f.r2.toFixed(3)}</td></tr>`).join('');
 
-      // Benchmark description & Validation Report
+      // Benchmark description, Independent Validation & Validation Report
       const benchCfg = BENCHMARKS[state.benchmarkKey];
       el('benchmark-desc').textContent = benchCfg.desc;
+      el('ind-samples').textContent = String(independentRows.length);
+      el('ind-mae').textContent = `${indEval.mae.toFixed(4)} mm`;
+      el('ind-rmse').textContent = `${indEval.rmse.toFixed(4)} mm`;
+      el('ind-r2').textContent = indEval.r2.toFixed(4);
       const reportMd = [
         `# SSBT Smart Structure — Engineering Validation Report`,
         `- Timestamp (UTC): ${new Date().toISOString()}`,
+        `- Active Structure: ${state.structureType}`,
         `- System Status: ${sev.toUpperCase()} (Estimated RUL: ${rul} steps)`,
         `- Benchmark Reference: ${benchCfg.name}`,
         ``,
@@ -536,16 +585,20 @@
         `- Update Strategy: ${learningMode}`,
         `- Holdout MAE / RMSE / R²: ${holdout.mae.toFixed(4)} mm / ${holdout.rmse.toFixed(4)} mm / ${holdout.r2.toFixed(4)}`,
         ``,
-        `## 2. Walk-Forward Time-Series Cross-Validation (k=${cv.folds.length})`,
+        `## 2. Zero-Shot Independent Structural Dataset Validation (Unseen Trajectory)`,
+        `- Samples Tested: ${independentRows.length}`,
+        `- Independent MAE / RMSE / R²: ${indEval.mae.toFixed(4)} mm / ${indEval.rmse.toFixed(4)} mm / ${indEval.r2.toFixed(4)}`,
+        ``,
+        `## 3. Walk-Forward Time-Series Cross-Validation (k=${cv.folds.length})`,
         `- CV Mean ± Std MAE: ${cv.meanMae.toFixed(4)} ± ${cv.stdMae.toFixed(4)} mm | CV Mean R²: ${cv.meanR2.toFixed(4)}`,
         ...cv.folds.map((f) => `  - Fold ${f.fold} (Train=${f.trainSize}, Val=${f.valSize}): MAE=${f.mae.toFixed(3)} mm, RMSE=${f.rmse.toFixed(3)} mm, R²=${f.r2.toFixed(3)}`),
         ``,
-        `## 3. Rolling Multi-Step Forecast Backtest Accuracy`,
+        `## 4. Rolling Multi-Step Forecast Backtest Accuracy`,
         `- Forward Horizons: +5=${forecast[4].predicted_mm.toFixed(2)} mm | +10=${forecast[9].predicted_mm.toFixed(2)} mm | +15=${forecast[14].predicted_mm.toFixed(2)} mm`,
         ...horizonBacktest.map((h) => `  - +${h.horizon} steps (${h.windows} windows): MAE=${h.mae.toFixed(3)} mm, RMSE=${h.rmse.toFixed(3)} mm, MAPE=${h.mape.toFixed(1)}%`),
         ``,
-        `## 4. Sensor Fault Detection & Missing-Data Recovery`,
-        `- Status: ${audit.status} (NaNs=${audit.nanCount}, Flatlines=${audit.flatlineHits}, Spikes=${audit.spikeHits})`,
+        `## 5. Sensor Fault Detection & Anomaly Audit`,
+        `- Status: ${audit.status} (NaNs=${audit.nanCount}, Flatlines=${audit.flatlineHits}, Spikes=${audit.spikeHits}, Z-Score Anomalies=${audit.anomalyHits})`,
       ].join('\n');
       state.latestReportMd = reportMd;
       el('validation-report-preview').textContent = reportMd;
@@ -657,6 +710,28 @@
 
     el('preset-nominal').addEventListener('click', () => { state.scenario = { crackPct: 5, stiffnessPct: 95, loadKn: 360, vibrationBoost: 1.0, degradationRate: 0.002 }; syncSliders(); renderAll(); });
     el('preset-damage').addEventListener('click', () => { state.scenario = { crackPct: 42, stiffnessPct: 58, loadKn: 640, vibrationBoost: 1.65, degradationRate: 0.015 }; syncSliders(); renderAll(); });
+    el('run-demo-btn').addEventListener('click', () => {
+      state.scenario = { crackPct: 38, stiffnessPct: 56, loadKn: 660, vibrationBoost: 1.6, degradationRate: 0.012 };
+      syncSliders();
+      const { cleaned } = detectAndImputeFaults(state.rawHistory);
+      let prev = cleaned[cleaned.length - 1].displacement_mm;
+      const baseStep = cleaned[cleaned.length - 1].step;
+      const batch = [];
+      for (let i = 1; i <= 12; i++) {
+        const row = computePhysicsReading(baseStep + i, state.scenario, prev);
+        prev = row.displacement_mm;
+        batch.push(row);
+        state.rawHistory.push(row);
+      }
+      state.rawHistory = injectFaults(state.rawHistory);
+      state.newBatch = batch;
+      renderAll();
+      const banner = el('demo-status-banner');
+      banner.hidden = false;
+      banner.className = 'fault-banner clean';
+      banner.textContent = `Live Demo Completed: Applied Damage Preset (660,000 N, 56% stiffness, 38% crack) -> Ingested +12 steps -> Recovered sensor faults & anomalies -> Updated ${el('ai-model-label').textContent} -> Zero-Shot Independent R² = ${el('ind-r2').textContent} (MAE = ${el('ind-mae').textContent}).`;
+    });
+
     el('ingest-10-btn').addEventListener('click', () => ingestBatch(10));
     el('inject-fault-btn').addEventListener('click', () => { state.rawHistory = injectFaults(state.rawHistory); state.newBatch = null; renderAll(); });
     el('reset-btn').addEventListener('click', () => { state.rawHistory = generateBaseline(90); state.sgdState = createOnlineSgdState(); state.sgdPredict = null; state.newBatch = null; renderAll(); });
@@ -714,4 +789,20 @@
   if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', initApp);
   }
-})();
+
+  return {
+    computePhysicsReading,
+    generateBaseline,
+    generateBenchmarkSeries,
+    generateIndependentDataset,
+    injectFaults,
+    detectAndImputeFaults,
+    createOnlineSgdState,
+    partialFitOnlineSgd,
+    fitBatchPredictor,
+    calcMetrics,
+    runTimeSeriesCv,
+    evaluateHorizonBacktest,
+    forecastFuture,
+  };
+});
