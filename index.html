@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="SSBT Digital Twin — Self-Learning Structural Health Monitoring & Deformation Prediction Dashboard with 3D Bridge Simulation, ML Forecasting, Structural Heatmap, and Warning System.">
+  <title>SSBT Digital Twin | Smart Structure SHM</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+</head>
+<body>
+  <div class="shm-shell">
+    <!-- 1. SSBT DIGITAL TWIN HEADER -->
+    <header class="shm-hero">
+      <div class="hero-top">
+        <div>
+          <span class="section-kicker">1. SSBT DIGITAL TWIN // SELF-LEARNING SHM SYSTEM</span>
+          <h1>Smart Structure &mdash; Deformation Prediction &amp; Fault Twin</h1>
+          <p class="hero-sub">Real-time strain, displacement, vibration, and load telemetry coupled with incremental ensemble ML forecasting.</p>
+        </div>
+        <div class="hero-right">
+          <span id="global-status-badge" class="status-pill nominal">SYSTEM STATUS: NOMINAL</span>
+          <a href="https://github.com/ravi-nithishkumar/SSBT-Structural-Monitoring" target="_blank" rel="noopener noreferrer" class="repo-link-btn">View Python/Streamlit Repo</a>
+        </div>
+      </div>
+
+      <div class="kpi-row-5">
+        <div class="kpi-card"><span>Structural Health Index</span><strong id="kpi-health">-- / 100</strong></div>
+        <div class="kpi-card"><span>Current Deflection</span><strong id="kpi-disp">-- mm</strong></div>
+        <div class="kpi-card"><span>Model R&sup2; Accuracy</span><strong id="kpi-r2">--</strong></div>
+        <div class="kpi-card"><span>Active Sensor Samples</span><strong id="kpi-samples">--</strong></div>
+        <div class="kpi-card"><span>Estimated RUL</span><strong id="kpi-rul">-- steps</strong></div>
+      </div>
+    </header>
+
+    <main class="shm-layout">
+      <!-- 6. SIDEBAR DAMAGE & SELF-LEARNING CONTROLS -->
+      <aside class="control-sidebar" aria-label="Simulation and self-learning controls">
+        <h2>&#127899; Twin &amp; Damage Controls</h2>
+
+        <div class="control-group">
+          <label for="model-select">Self-Learning AI Model</label>
+          <select id="model-select">
+            <option value="Random Forest" selected>Random Forest Ensemble</option>
+            <option value="Gradient Boosted Trees">Boosted Regression Trees (XGBoost-style)</option>
+          </select>
+        </div>
+
+        <div class="preset-row">
+          <button type="button" id="preset-nominal" class="btn-sec">Nominal Preset</button>
+          <button type="button" id="preset-damage" class="btn-warn">Damage Preset</button>
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-label"><span>Crack Development</span><strong id="val-crack">10%</strong></div>
+          <input type="range" id="ctrl-crack" min="0" max="85" step="1" value="10">
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-label"><span>Effective Stiffness</span><strong id="val-stiffness">90%</strong></div>
+          <input type="range" id="ctrl-stiffness" min="30" max="100" step="1" value="90">
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-label"><span>Applied Load</span><strong id="val-load">430 kN</strong></div>
+          <input type="range" id="ctrl-load" min="120" max="850" step="10" value="430">
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-label"><span>Abnormal Vibration</span><strong id="val-vib">1.00x</strong></div>
+          <input type="range" id="ctrl-vib" min="0.7" max="2.5" step="0.05" value="1.0">
+        </div>
+
+        <div class="slider-block">
+          <div class="slider-label"><span>Degradation Rate</span><strong id="val-deg">0.004</strong></div>
+          <input type="range" id="ctrl-deg" min="0" max="0.03" step="0.001" value="0.004">
+        </div>
+
+        <hr class="divider">
+
+        <h3>&#128260; Self-Learning Ingestion</h3>
+        <button type="button" id="ingest-10-btn" class="btn-primary">Ingest +10 Sensor Steps &amp; Retrain</button>
+        <button type="button" id="ingest-25-btn" class="btn-sec">Ingest +25 Stress Batch</button>
+        <button type="button" id="auto-stream-btn" class="btn-sec">Start Live Telemetry Stream</button>
+        <button type="button" id="reset-btn" class="btn-ghost">Reset Baseline History</button>
+      </aside>
+
+      <div class="dashboard-content">
+        <!-- 2. INTERACTIVE 3D STRUCTURE -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>2. Interactive 3D Bridge Digital Twin</h2>
+            <span id="twin-meta-caption" class="meta-chip">Stiffness: -- | Crack: -- | Load: --</span>
+          </div>
+          <div class="grid-3d">
+            <div id="plot-3d" class="plot-box plot-3d"></div>
+            <div id="plot-gauge" class="plot-box plot-gauge"></div>
+          </div>
+        </section>
+
+        <!-- 3. LIVE SENSOR MONITORING -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>3. Live Sensor Monitoring</h2>
+            <span class="meta-chip">4 Physical Channels Active</span>
+          </div>
+          <div id="sensor-cards-grid" class="kpi-row-4"></div>
+          <div class="grid-2-uneven">
+            <div id="plot-waveform" class="plot-box plot-sm"></div>
+            <div id="plot-fft" class="plot-box plot-sm"></div>
+          </div>
+        </section>
+
+        <!-- 4 & 5. AI SELF-LEARNING ENGINE + FUTURE DEFORMATION PREDICTION -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>4. AI Self-Learning Engine &amp; 5. Future Deformation Prediction</h2>
+            <span id="retrain-meta" class="meta-chip">Status: ACTIVE</span>
+          </div>
+          <div class="kpi-row-4">
+            <div class="kpi-card"><span>Active Regressor</span><strong id="ai-model-label">--</strong></div>
+            <div class="kpi-card"><span>+5 Steps Forecast</span><strong id="pred-5">-- mm</strong></div>
+            <div class="kpi-card"><span>+10 Steps Forecast</span><strong id="pred-10">-- mm</strong></div>
+            <div class="kpi-card"><span>+15 Steps Forecast</span><strong id="pred-15">-- mm</strong></div>
+          </div>
+          <div id="plot-forecast" class="plot-box plot-md"></div>
+        </section>
+
+        <!-- 6. STRUCTURAL DAMAGE PROFILE SUMMARY -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>6. Active Structural Damage Parameters</h2>
+          </div>
+          <div class="kpi-row-5" id="damage-summary-row">
+            <div class="kpi-card"><span>Crack Severity</span><strong id="sum-crack">--</strong></div>
+            <div class="kpi-card"><span>Stiffness</span><strong id="sum-stiff">--</strong></div>
+            <div class="kpi-card"><span>Applied Load</span><strong id="sum-load">--</strong></div>
+            <div class="kpi-card"><span>Vibration Boost</span><strong id="sum-vib">--</strong></div>
+            <div class="kpi-card"><span>Time Decay</span><strong id="sum-deg">--</strong></div>
+          </div>
+        </section>
+
+        <!-- 7. ACTUAL VS PREDICTED + STRUCTURAL HEATMAP -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>7. Actual vs. Predicted Analysis &amp; Structural Heatmap</h2>
+          </div>
+          <div class="grid-2-equal">
+            <div id="plot-avp" class="plot-box plot-md"></div>
+            <div id="plot-heatmap" class="plot-box plot-md"></div>
+          </div>
+        </section>
+
+        <!-- 8. PREDICTIVE WARNING SYSTEM -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>8. Predictive Warning System</h2>
+          </div>
+          <div id="warning-box" class="warning-box nominal">
+            <strong id="warning-title">Predictive Maintenance Status: NOMINAL</strong>
+            <ul id="warning-list"></ul>
+          </div>
+          <div id="plot-warning-vib" class="plot-box plot-sm"></div>
+        </section>
+
+        <!-- 9. MODEL ACCURACY & PERFORMANCE -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>9. Model Accuracy &amp; Performance Evaluation</h2>
+          </div>
+          <div class="kpi-row-4">
+            <div class="kpi-card"><span>MAE (Mean Abs. Error)</span><strong id="perf-mae">--</strong></div>
+            <div class="kpi-card"><span>RMSE</span><strong id="perf-rmse">--</strong></div>
+            <div class="kpi-card"><span>R&sup2; Score</span><strong id="perf-r2">--</strong></div>
+            <div class="kpi-card"><span>Training Latency</span><strong id="perf-ms">--</strong></div>
+          </div>
+          <div id="plot-importance" class="plot-box plot-sm"></div>
+        </section>
+
+        <!-- 10. SIMULATION HISTORY & REPORTS -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>10. Simulation History &amp; Inspection Reports</h2>
+            <div class="export-row">
+              <button type="button" id="download-csv-btn" class="btn-sec">Download CSV</button>
+              <button type="button" id="download-md-btn" class="btn-primary">Download Summary (.md)</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Load (kN)</th>
+                  <th>Stiffness</th>
+                  <th>Crack</th>
+                  <th>Strain (&micro;&epsilon;)</th>
+                  <th>Vib (mm/s)</th>
+                  <th>Actual (mm)</th>
+                  <th>Predicted (mm)</th>
+                  <th>Health</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
