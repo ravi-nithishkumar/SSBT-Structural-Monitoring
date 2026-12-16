@@ -202,7 +202,7 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
         independent_result = validate_on_independent_dataset(train_result["model"], ind_df)
         other_struct = "Building" if scenario.structure_type == "Bridge" else "Bridge"
         source_transfer_df = generate_baseline_history(structure_type=other_struct, n_steps=90, seed=303)
-        transfer_result = compare_transfer_vs_no_transfer(source_transfer_df, ind_df, target_adapt_count=16)
+        transfer_result = compare_transfer_vs_no_transfer(source_transfer_df, ind_df, target_adapt_count=6)
         forecast_tmp = forecast_future_deformation(
             train_result["model"], clean_df, scenario, horizon=15, residual_sigma=float(train_result["residual_sigma"])
         )

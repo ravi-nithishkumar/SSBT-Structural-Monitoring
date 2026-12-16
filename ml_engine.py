@@ -58,7 +58,8 @@ class OnlineAdaptiveModel:
     def partial_fit_batch(self, df: pd.DataFrame) -> None:
         X = df[FEATURE_COLUMNS].to_numpy(dtype=float)
         y = df[TARGET_COLUMN].to_numpy(dtype=float)
-        self.scaler.partial_fit(X)
+        if self.updates == 0:
+            self.scaler.partial_fit(X)
         X_scaled = self.scaler.transform(X)
         self.regressor.partial_fit(X_scaled, y)
         self.samples_seen += len(df)
@@ -363,7 +364,7 @@ def evaluate_horizon_accuracy(
 def compare_transfer_vs_no_transfer(
     source_df: pd.DataFrame,
     target_df: pd.DataFrame,
-    target_adapt_count: int = 16,
+    target_adapt_count: int = 6,
 ) -> Dict[str, object]:
     """
     Compare 'With Transfer Learning' (source-pretrained Online SGD fine-tuned on small target batch)
