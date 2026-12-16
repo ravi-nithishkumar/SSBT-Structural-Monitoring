@@ -22,6 +22,7 @@ from ml_engine import (
     save_model_artifact,
     serialize_model_bytes,
     train_self_learning_model,
+    validate_on_independent_dataset,
 )
 from simulation import (
     BENCHMARK_PROFILES,
@@ -35,6 +36,7 @@ from simulation import (
     evaluate_warnings,
     generate_baseline_history,
     generate_benchmark_dataset,
+    generate_independent_validation_dataset,
     get_structure_thresholds,
     inject_sensor_faults,
 )
@@ -186,6 +188,8 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
         clean_df = train_result["clean_df"]
         cv_result = run_timeseries_cv(clean_df, model_choice=st.session_state.model_choice, n_splits=5)
         horizon_df = evaluate_horizon_accuracy(clean_df, train_result["model"], horizons=(5, 10, 15))
+        ind_df = generate_independent_validation_dataset(structure_type=scenario.structure_type, n_steps=50, seed=999)
+        independent_result = validate_on_independent_dataset(train_result["model"], ind_df)
         forecast_tmp = forecast_future_deformation(
             train_result["model"], clean_df, scenario, horizon=15, residual_sigma=float(train_result["residual_sigma"])
         )
@@ -195,6 +199,7 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
             "train_result": train_result,
             "cv_result": cv_result,
             "horizon_df": horizon_df,
+            "independent_result": independent_result,
         }
 
     artifacts = st.session_state.cached_artifacts
@@ -212,6 +217,7 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
         "train_result": train_result,
         "cv_result": artifacts["cv_result"],
         "horizon_df": artifacts["horizon_df"],
+        "independent_result": artifacts["independent_result"],
         "forecast_df": forecast_df,
         "warning_info": warning_info,
         "clean_df": clean_df,
@@ -300,6 +306,7 @@ def main() -> None:
     train_result = bundle["train_result"]
     cv_result = bundle["cv_result"]
     horizon_df = bundle["horizon_df"]
+    independent_result = bundle["independent_result"]
     forecast_df = bundle["forecast_df"]
     warning_info = bundle["warning_info"]
     clean_df = bundle["clean_df"]
@@ -339,6 +346,33 @@ def main() -> None:
 
     if active_page == "1. Overview Dashboard":
         st.subheader("Overview Dashboard")
+        if st.button("▶ Run Live End-to-End Demo (Damage Preset + Fault Recovery + AI Retrain)", type="primary"):
+            st.session_state.load_n = 660_000.0
+            st.session_state.stiffness_pct = 56.0
+            st.session_state.crack_pct = 38.0
+            st.session_state.vibration_boost = 1.6
+            demo_scenario = DamageScenario(
+                structure_type=st.session_state.structure_type,
+                load_n=660_000.0,
+                stiffness_pct=56.0,
+                crack_pct=38.0,
+                vibration_boost=1.6,
+                degradation_rate=0.012,
+            )
+            prev_len = len(st.session_state.history_df)
+            stepped = append_sensor_batch(st.session_state.history_df, demo_scenario, batch_size=12)
+            st.session_state.history_df = inject_sensor_faults(stepped)
+            st.session_state.new_batch_df = st.session_state.history_df.iloc[prev_len:]
+            st.session_state.data_version += 1
+            st.session_state.demo_completed = True
+            st.rerun()
+
+        if st.session_state.get("demo_completed"):
+            st.success(
+                f"Live Demo Verified: Applied Damage Preset (660,000 N, 56% stiffness, 38% crack) -> "
+                f"Recovered {train_result['fault_audit']['total_faults']} sensor faults/anomalies -> "
+                f"Retrained {train_result['model_label']} -> Zero-Shot Independent R² = {independent_result['r2']:.4f}"
+            )
         r1 = st.columns(4)
         r1[0].metric("Structural Health Index (SHI)", f"{latest_row['health_index']:.1f} / 100")
         r1[1].metric("Current Deformation", f"{latest_row['displacement_mm']:.2f} mm", f"Limit {warning_info['safe_limit_mm']} mm")
@@ -380,9 +414,12 @@ def main() -> None:
 
         audit = train_result["fault_audit"]
         if audit["total_faults"] > 0:
-            st.warning(f"Missing-Data & Fault Imputation: Recovered {audit['nan_count']} NaNs, {audit['flatline_hits']} flatline hits, and {audit['spike_hits']} out-of-range spikes.")
+            st.warning(
+                f"Missing-Data, Fault & Anomaly Audit: Recovered {audit['nan_count']} NaNs, {audit['flatline_hits']} flatline hits, "
+                f"{audit['spike_hits']} out-of-range spikes, and flagged {audit.get('anomaly_hits', 0)} statistical Z-score drift anomalies."
+            )
         else:
-            st.success("Sensor Integrity Check: ALL SIMULATED CHANNELS CLEAN.")
+            st.success("Sensor Integrity Check: ALL SIMULATED CHANNELS CLEAN (0 failures, 0 statistical drift anomalies).")
 
         w_col, f_col = st.columns([1.4, 1.0])
         with w_col:
@@ -468,6 +505,13 @@ def main() -> None:
         fig_cmp.update_layout(template="plotly_dark", paper_bgcolor="rgba(15,23,42,0.5)", plot_bgcolor="rgba(7,11,20,0.6)", height=330, margin=dict(l=10, r=10, t=34, b=10), title="Actual vs. Predicted & Benchmark Reference Trajectory")
         st.plotly_chart(fig_cmp, use_container_width=True)
 
+        st.markdown("**Zero-Shot Validation Against Independent Held-Out Structural Dataset**")
+        iv1, iv2, iv3, iv4 = st.columns(4)
+        iv1.metric("Independent Samples", f"{independent_result['samples']}")
+        iv2.metric("Independent MAE", f"{independent_result['mae']:.4f} mm")
+        iv3.metric("Independent RMSE", f"{independent_result['rmse']:.4f} mm")
+        iv4.metric("Independent R²", f"{independent_result['r2']:.4f}")
+
     elif active_page == "8. AI Model Performance":
         st.subheader("AI Model Performance, Time-Series CV & Horizon Backtest")
         k_cols = st.columns(4)
@@ -490,6 +534,14 @@ def main() -> None:
         fig_avp.add_trace(go.Scatter(x=eval_df["step"], y=eval_df["predicted_mm"], name="Predicted (mm)", line=dict(color="#f43f5e", width=2, dash="dot")))
         fig_avp.update_layout(template="plotly_dark", paper_bgcolor="rgba(15,23,42,0.5)", plot_bgcolor="rgba(7,11,20,0.6)", height=310, margin=dict(l=10, r=10, t=34, b=10), title="Chronological Actual vs. Predicted Deformation")
         st.plotly_chart(fig_avp, use_container_width=True)
+
+        st.markdown("**Independent Structural Dataset Parity Verification (Unseen Seed & Phase)**")
+        ind_eval = independent_result["eval_df"]
+        fig_ind = go.Figure()
+        fig_ind.add_trace(go.Scatter(x=ind_eval["step"], y=ind_eval["displacement_mm"], name="Independent Actual (mm)", line=dict(color="#a78bfa", width=2)))
+        fig_ind.add_trace(go.Scatter(x=ind_eval["step"], y=ind_eval["predicted_mm"], name="Model Zero-Shot Predicted (mm)", line=dict(color="#34d399", width=2, dash="dash")))
+        fig_ind.update_layout(template="plotly_dark", paper_bgcolor="rgba(15,23,42,0.5)", plot_bgcolor="rgba(7,11,20,0.6)", height=280, margin=dict(l=10, r=10, t=34, b=10), title=f"Independent Test Set Validation (MAE={independent_result['mae']} mm, R²={independent_result['r2']})")
+        st.plotly_chart(fig_ind, use_container_width=True)
 
     elif active_page == "9. Simulation History":
         st.subheader("Simulation, Sensor & Prediction History")
@@ -529,6 +581,7 @@ def main() -> None:
             forecast_df=forecast_df,
             warning_info=warning_info,
             benchmark_name=st.session_state.benchmark_name,
+            independent_result=independent_result,
         )
         st.markdown(report_md)
 

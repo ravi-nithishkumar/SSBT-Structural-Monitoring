@@ -278,15 +278,63 @@ def detect_sensor_faults(raw_df: pd.DataFrame) -> Dict[str, object]:
     if spike_hits > 0:
         issues.append({"type": "Out-of-Range Physical Spike", "count": spike_hits, "action": "Replaced with NaN & interpolated"})
 
-    total = nan_count + flatline_hits + spike_hits
+    # Statistical Z-score anomaly detection on rolling 12-step baseline
+    anomaly_hits = 0
+    for col in ["microstrain", "vibration_mms", "load_n"]:
+        series = raw_df[col].dropna()
+        if len(series) >= 12:
+            roll_mean = series.rolling(window=10, min_periods=5).mean().shift(1)
+            roll_std = series.rolling(window=10, min_periods=5).std().shift(1).clip(lower=1e-3)
+            z_scores = ((series - roll_mean).abs() / roll_std).fillna(0.0)
+            anomaly_hits += int((z_scores > 3.2).sum())
+    if anomaly_hits > 0:
+        issues.append({"type": "Statistical Z-Score Drift Anomaly (|z| > 3.2)", "count": anomaly_hits, "action": "Flagged in SHM telemetry audit"})
+
+    total = nan_count + flatline_hits + spike_hits + anomaly_hits
     return {
         "total_faults": total,
         "nan_count": nan_count,
         "flatline_hits": flatline_hits,
         "spike_hits": spike_hits,
+        "anomaly_hits": anomaly_hits,
         "issues": issues,
-        "status": "FAULTS DETECTED & RECOVERED" if total > 0 else "ALL CHANNELS CLEAN",
+        "status": "FAULTS & ANOMALIES DETECTED / RECOVERED" if total > 0 else "ALL CHANNELS CLEAN",
     }
+
+
+def generate_independent_validation_dataset(
+    structure_type: str = "Bridge",
+    n_steps: int = 50,
+    seed: int = 999,
+) -> pd.DataFrame:
+    """
+    Generate an independent held-out structural dataset under unseen random seeds,
+    distinct cyclic loading phases, and independent progressive damage rates.
+    Used to validate ML generalization without training overlap.
+    """
+    rng = np.random.default_rng(seed)
+    rows: List[Dict[str, float | str]] = []
+    prev_disp = 3.2
+
+    for step in range(1, n_steps + 1):
+        load_n = 240_000.0 + 290_000.0 * abs(np.cos(step * 0.17)) + float(rng.normal(0.0, 14_000.0))
+        stiffness_pct = max(45.0, 94.0 - step * 0.55)
+        crack_pct = min(48.0, 3.0 + step * 0.62)
+        vib_boost = 1.0 + max(0.0, (step - 20) * 0.018)
+
+        scenario = DamageScenario(
+            structure_type=structure_type,
+            load_n=max(110_000.0, load_n),
+            stiffness_pct=stiffness_pct,
+            crack_pct=crack_pct,
+            vibration_boost=vib_boost,
+            degradation_rate=0.0045,
+        )
+        row = compute_physics_reading(step + 500, scenario, prev_displacement_mm=prev_disp, rng=rng)
+        prev_disp = float(row["displacement_mm"])
+        rows.append(row)
+
+    return pd.DataFrame(rows)
 
 
 def clean_and_impute_telemetry(raw_df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict[str, object]]:

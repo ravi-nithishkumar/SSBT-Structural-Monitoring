@@ -1,30 +1,31 @@
 import tempfile
 import unittest
 
-from ml_engine import (
+from model_engine import (
+    BENCHMARK_PROFILES,
+    DamageScenario,
     OnlineAdaptiveModel,
+    append_sensor_batch,
+    build_bridge_3d_figure,
+    build_building_3d_figure,
     build_engineering_validation_report,
+    build_structural_heatmap,
+    clean_and_impute_telemetry,
+    compute_physics_reading,
     evaluate_horizon_accuracy,
+    evaluate_sensor_health,
+    evaluate_warnings,
     forecast_future_deformation,
+    generate_baseline_history,
+    generate_benchmark_dataset,
+    generate_independent_validation_dataset,
+    inject_sensor_faults,
     run_timeseries_cv,
     save_model_artifact,
     serialize_model_bytes,
     train_self_learning_model,
+    validate_on_independent_dataset,
 )
-from simulation import (
-    BENCHMARK_PROFILES,
-    DamageScenario,
-    append_sensor_batch,
-    build_structural_heatmap,
-    clean_and_impute_telemetry,
-    compute_physics_reading,
-    evaluate_sensor_health,
-    evaluate_warnings,
-    generate_baseline_history,
-    generate_benchmark_dataset,
-    inject_sensor_faults,
-)
-from visualization_3d import build_bridge_3d_figure, build_building_3d_figure
 
 
 class TestMasterStructuralTwin(unittest.TestCase):
@@ -88,7 +89,13 @@ class TestMasterStructuralTwin(unittest.TestCase):
         bench_name = next(iter(BENCHMARK_PROFILES.keys()))
         bench_df = generate_benchmark_dataset(bench_name, n_steps=50)
         self.assertEqual(len(bench_df), 50)
-        report = build_engineering_validation_report("Bridge", crit_scenario, train_res, cv, horizon_df, forecast_df, warnings, bench_name)
+        ind_df = generate_independent_validation_dataset("Bridge", n_steps=40, seed=999)
+        ind_res = validate_on_independent_dataset(train_res["model"], ind_df)
+        self.assertGreater(ind_res["r2"], 0.6)
+        report = build_engineering_validation_report(
+            "Bridge", crit_scenario, train_res, cv, horizon_df, forecast_df, warnings, bench_name, independent_result=ind_res
+        )
+        self.assertIn("Independent Structural Dataset Validation", report)
         self.assertIn("Engineering Validation & Inspection Report", report)
 
 

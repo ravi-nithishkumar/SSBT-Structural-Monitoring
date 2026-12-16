@@ -338,6 +338,33 @@ def evaluate_horizon_accuracy(
     return pd.DataFrame(results)
 
 
+def validate_on_independent_dataset(
+    model: object,
+    independent_df: pd.DataFrame,
+) -> Dict[str, object]:
+    """Evaluate trained ML model zero-shot against an unseen independent structural dataset."""
+    clean_ind, _ = clean_and_impute_telemetry(independent_df)
+    X_ind = clean_ind[FEATURE_COLUMNS]
+    y_ind = clean_ind[TARGET_COLUMN]
+    preds = np.asarray(model.predict(X_ind), dtype=float)
+
+    mae = float(mean_absolute_error(y_ind, preds))
+    rmse = float(np.sqrt(mean_squared_error(y_ind, preds)))
+    r2 = float(r2_score(y_ind, preds)) if len(y_ind) > 1 else 1.0
+
+    eval_ind = clean_ind[["step", TARGET_COLUMN]].copy()
+    eval_ind["predicted_mm"] = np.round(preds, 3)
+    eval_ind["residual_mm"] = np.round(eval_ind[TARGET_COLUMN] - eval_ind["predicted_mm"], 3)
+
+    return {
+        "samples": int(len(clean_ind)),
+        "mae": round(mae, 4),
+        "rmse": round(rmse, 4),
+        "r2": round(r2, 4),
+        "eval_df": eval_ind,
+    }
+
+
 def build_engineering_validation_report(
     structure_type: str,
     scenario: DamageScenario,
@@ -347,6 +374,7 @@ def build_engineering_validation_report(
     forecast_df: pd.DataFrame,
     warning_info: Dict[str, object],
     benchmark_name: str,
+    independent_result: Optional[Dict[str, object]] = None,
 ) -> str:
     """Compile a detailed engineering inspection and validation report in Markdown."""
     faults = train_result["fault_audit"]
@@ -362,6 +390,14 @@ def build_engineering_validation_report(
         f"| Fold {int(r['fold'])} | {int(r['train_size'])} | {int(r['val_size'])} | {r['mae_mm']:.4f} mm | {r['rmse_mm']:.4f} mm | {r['r2']:.4f} |"
         for _, r in cv_result["folds_df"].iterrows()
     )
+
+    ind_block = ""
+    if independent_result is not None:
+        ind_block = (
+            f"\n## 5. Independent Structural Dataset Validation (Zero-Shot Unseen Test Set)\n"
+            f"- **Independent Validation Samples:** `{independent_result['samples']}`\n"
+            f"- **Independent MAE / RMSE / R²:** `{independent_result['mae']} mm` / `{independent_result['rmse']} mm` / `{independent_result['r2']}`\n"
+        )
 
     return f"""# SSBT Smart Structure — Engineering Validation & Inspection Report
 
@@ -398,9 +434,11 @@ def build_engineering_validation_report(
 |---|---:|---:|---:|---:|
 {horizon_lines}
 
-## 5. Sensor Fault Detection & Missing-Data Audit (Simulated Channels)
+## 6. Sensor Fault Detection & Anomaly Audit (Simulated Channels)
 - **Audit Status:** {faults['status']}
 - **Missing Packets (NaN):** {faults['nan_count']}
 - **Flatline Hits:** {faults['flatline_hits']}
 - **Spike Outliers:** {faults['spike_hits']}
+- **Statistical Z-Score Anomalies:** {faults.get('anomaly_hits', 0)}
+{ind_block}
 """
