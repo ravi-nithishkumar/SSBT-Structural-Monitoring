@@ -160,10 +160,10 @@ def generate_baseline_history(
     prev_disp = 3.5
 
     for step in range(1, n_steps + 1):
-        load_n = 280_000.0 + 210_000.0 * (0.5 + 0.5 * np.sin(step * 0.22)) + float(rng.normal(0.0, 18_000.0))
-        stiffness_pct = 96.0 - min(34.0, step * 0.28)
-        crack_pct = min(40.0, max(2.0, (step - 15) * 0.42))
-        vib_boost = 1.0 if step < 50 else 1.25
+        load_n = 200_000.0 + 420_000.0 * (0.5 + 0.5 * np.sin(step * 0.41)) + float(rng.normal(0.0, 18_000.0))
+        stiffness_pct = 96.0 - 38.0 * (0.5 - 0.5 * np.cos(step * 0.19)) - min(12.0, step * 0.12)
+        crack_pct = min(44.0, 2.0 + 30.0 * (0.5 - 0.5 * np.cos(step * 0.17)) + step * 0.12)
+        vib_boost = 1.0 + 0.35 * (0.5 - 0.5 * np.cos(step * 0.23))
 
         scenario = DamageScenario(
             structure_type=structure_type,

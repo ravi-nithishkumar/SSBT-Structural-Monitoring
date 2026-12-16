@@ -18,9 +18,10 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import SGDRegressor
+from sklearn.linear_model import Ridge, SGDRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import TimeSeriesSplit
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from simulation import (
@@ -69,20 +70,41 @@ class OnlineAdaptiveModel:
         return self.regressor.predict(X_scaled)
 
 
+class HybridResidualRegressor:
+    """Combines linear Ridge trend (for safe extrapolation) with nonlinear tree residual modeling."""
+
+    def __init__(self, tree_estimator: object) -> None:
+        self.linear_base = make_pipeline(StandardScaler(), Ridge(alpha=1.0))
+        self.tree_estimator = tree_estimator
+
+    @property
+    def feature_importances_(self):
+        return getattr(self.tree_estimator, "feature_importances_", None)
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> "HybridResidualRegressor":
+        self.linear_base.fit(X, y)
+        residuals = np.asarray(y, dtype=float) - self.linear_base.predict(X)
+        self.tree_estimator.fit(X, residuals)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return np.maximum(0.2, self.linear_base.predict(X) + self.tree_estimator.predict(X))
+
+
 def _build_batch_estimator(model_choice: str) -> Tuple[object, str]:
     if model_choice == "XGBoost":
         if HAS_XGBOOST and XGBRegressor is not None:
             return (
-                XGBRegressor(n_estimators=180, max_depth=5, learning_rate=0.07, subsample=0.9, random_state=42),
-                "XGBoost (Batch Retraining)",
+                HybridResidualRegressor(XGBRegressor(n_estimators=180, max_depth=5, learning_rate=0.07, subsample=0.9, random_state=42)),
+                "XGBoost + Linear Base (Batch Retraining)",
             )
         return (
-            GradientBoostingRegressor(n_estimators=180, max_depth=4, learning_rate=0.07, random_state=42),
-            "Gradient Boosting (Batch Retraining)",
+            HybridResidualRegressor(GradientBoostingRegressor(n_estimators=180, max_depth=4, learning_rate=0.07, random_state=42)),
+            "Gradient Boosting + Linear Base (Batch Retraining)",
         )
     return (
-        RandomForestRegressor(n_estimators=180, max_depth=10, random_state=42, n_jobs=-1),
-        "Random Forest (Batch Retraining)",
+        HybridResidualRegressor(RandomForestRegressor(n_estimators=180, max_depth=10, random_state=42, n_jobs=-1)),
+        "Random Forest + Linear Base (Batch Retraining)",
     )
 
 
