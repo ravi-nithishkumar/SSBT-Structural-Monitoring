@@ -78,6 +78,11 @@
           <div class="slider-label"><span>Degradation Rate</span><strong id="val-deg">0.004</strong></div>
           <input type="range" id="ctrl-deg" min="0" max="0.03" step="0.001" value="0.004">
         </div>
+        <div class="slider-block">
+          <div class="slider-label"><span>Ambient Temp (&deg;C)</span><strong id="val-temp">25.0 &deg;C</strong></div>
+          <input type="range" id="ctrl-temp" min="-10" max="50" step="0.5" value="25">
+        </div>
+        <button type="button" id="calibrate-btn" class="btn-sec">Recalibrate Commissioning Baseline</button>
 
         <hr class="divider">
         <h3>&#128260; Stream, Fault &amp; Demo Lab</h3>
@@ -162,11 +167,18 @@
             <div id="plot-avp" class="plot-box plot-md"></div>
             <div id="plot-heatmap" class="plot-box plot-md"></div>
           </div>
+          <div class="kpi-row-4">
+            <div class="kpi-card"><span>Commissioning Compliance</span><strong id="comm-comp">--</strong></div>
+            <div class="kpi-card"><span>Load-Norm. Deviation</span><strong id="norm-dev">--</strong></div>
+            <div class="kpi-card"><span>Thermal Offset (25&deg;C Ref)</span><strong id="thermal-off">--</strong></div>
+            <div class="kpi-card"><span>Fault vs. Defect Diagnosis</span><strong id="diag-label">--</strong></div>
+          </div>
+          <div id="diag-banner" class="fault-banner clean">--</div>
         </section>
 
         <section class="panel-card">
           <div class="panel-head">
-            <h2>8. Time-Series Cross-Validation (Walk-Forward, k=5) &amp; Predictive Warnings</h2>
+            <h2>8. Time-Series Cross-Validation, Transfer Learning &amp; FEM Convergence</h2>
           </div>
           <div id="warning-box" class="warning-box nominal">
             <strong id="warning-title">Status: NOMINAL</strong>
@@ -186,6 +198,22 @@
               </table>
             </div>
             <div id="plot-importance" class="plot-box plot-sm"></div>
+          </div>
+          <div class="grid-2-equal">
+            <div>
+              <strong class="sub-label">With Transfer vs. Without Transfer Comparison</strong>
+              <table class="history-table">
+                <thead><tr><th>Method</th><th>Adapt</th><th>Test MAE</th><th>Test RMSE</th><th>Test R&sup2;</th></tr></thead>
+                <tbody id="transfer-tbody"></tbody>
+              </table>
+            </div>
+            <div>
+              <strong class="sub-label">FEM Mesh Convergence Validation (Euler-Bernoulli Elements)</strong>
+              <table class="history-table">
+                <thead><tr><th>Elements</th><th>DOF</th><th>FEM (mm)</th><th>Exact (mm)</th><th>Error %</th></tr></thead>
+                <tbody id="fem-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
