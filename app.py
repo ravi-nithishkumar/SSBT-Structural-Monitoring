@@ -16,6 +16,7 @@ import streamlit as st
 
 from ml_engine import (
     build_engineering_validation_report,
+    compare_transfer_vs_no_transfer,
     evaluate_horizon_accuracy,
     forecast_future_deformation,
     run_timeseries_cv,
@@ -32,6 +33,10 @@ from simulation import (
     DamageScenario,
     append_sensor_batch,
     build_structural_heatmap,
+    calibrate_commissioning_baseline,
+    compute_load_normalized_deviation,
+    compute_thermal_offset,
+    diagnose_fault_vs_defect,
     evaluate_sensor_health,
     evaluate_warnings,
     generate_baseline_history,
@@ -39,6 +44,7 @@ from simulation import (
     generate_independent_validation_dataset,
     get_structure_thresholds,
     inject_sensor_faults,
+    run_fem_mesh_convergence,
 )
 from visualization_3d import (
     build_bridge_3d_figure,
@@ -135,6 +141,10 @@ def init_state() -> None:
         st.session_state.vibration_boost = 1.0
     if "degradation_rate" not in st.session_state:
         st.session_state.degradation_rate = 0.004
+    if "temp_c" not in st.session_state:
+        st.session_state.temp_c = 25.0
+    if "commissioning_baseline" not in st.session_state:
+        st.session_state.commissioning_baseline = calibrate_commissioning_baseline("Bridge", 350_000.0, 25.0)
     if "benchmark_name" not in st.session_state:
         st.session_state.benchmark_name = list(BENCHMARK_PROFILES.keys())[0]
     if "cache_key" not in st.session_state:
@@ -190,6 +200,9 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
         horizon_df = evaluate_horizon_accuracy(clean_df, train_result["model"], horizons=(5, 10, 15))
         ind_df = generate_independent_validation_dataset(structure_type=scenario.structure_type, n_steps=50, seed=999)
         independent_result = validate_on_independent_dataset(train_result["model"], ind_df)
+        other_struct = "Building" if scenario.structure_type == "Bridge" else "Bridge"
+        source_transfer_df = generate_baseline_history(structure_type=other_struct, n_steps=90, seed=303)
+        transfer_result = compare_transfer_vs_no_transfer(source_transfer_df, ind_df, target_adapt_count=16)
         forecast_tmp = forecast_future_deformation(
             train_result["model"], clean_df, scenario, horizon=15, residual_sigma=float(train_result["residual_sigma"])
         )
@@ -200,6 +213,7 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
             "cv_result": cv_result,
             "horizon_df": horizon_df,
             "independent_result": independent_result,
+            "transfer_result": transfer_result,
         }
 
     artifacts = st.session_state.cached_artifacts
@@ -213,13 +227,18 @@ def ensure_trained_pipeline(scenario: DamageScenario) -> dict:
         residual_sigma=float(train_result["residual_sigma"]),
     )
     warning_info = evaluate_warnings(clean_df, forecast_df, scenario)
+    fem_df = run_fem_mesh_convergence(scenario.load_n, scenario.stiffness_pct, scenario.structure_type)
+    diagnosis_result = diagnose_fault_vs_defect(clean_df.iloc[-1], train_result["fault_audit"], st.session_state.commissioning_baseline, scenario)
     return {
         "train_result": train_result,
         "cv_result": artifacts["cv_result"],
         "horizon_df": artifacts["horizon_df"],
         "independent_result": artifacts["independent_result"],
+        "transfer_result": artifacts["transfer_result"],
         "forecast_df": forecast_df,
         "warning_info": warning_info,
+        "fem_df": fem_df,
+        "diagnosis_result": diagnosis_result,
         "clean_df": clean_df,
     }
 
@@ -249,6 +268,7 @@ def main() -> None:
         if new_struct != st.session_state.structure_type:
             st.session_state.structure_type = new_struct
             st.session_state.history_df = generate_baseline_history(structure_type=new_struct, n_steps=90, seed=101)
+            st.session_state.commissioning_baseline = calibrate_commissioning_baseline(new_struct, 350_000.0, 25.0)
             st.session_state.online_model = None
             st.session_state.new_batch_df = None
             st.session_state.data_version += 1
@@ -256,8 +276,12 @@ def main() -> None:
         st.session_state.load_n = st.slider("Applied Load (N)", 100_000.0, 900_000.0, float(st.session_state.load_n), 10_000.0, format="%.0f N")
         st.session_state.stiffness_pct = st.slider("Structural Stiffness (%)", 30.0, 100.0, float(st.session_state.stiffness_pct), 1.0)
         st.session_state.crack_pct = st.slider("Crack Severity (%)", 0.0, 85.0, float(st.session_state.crack_pct), 1.0)
+        st.session_state.temp_c = st.slider("Ambient Temperature (°C)", -10.0, 50.0, float(st.session_state.temp_c), 0.5)
         st.session_state.vibration_boost = st.slider("Vibration Intensity (x)", 0.7, 2.5, float(st.session_state.vibration_boost), 0.05)
         st.session_state.degradation_rate = st.slider("Time Degradation Rate", 0.0, 0.03, float(st.session_state.degradation_rate), 0.001, format="%.3f")
+
+        if st.button("Recalibrate Commissioning Baseline", use_container_width=True):
+            st.session_state.commissioning_baseline = calibrate_commissioning_baseline(st.session_state.structure_type, st.session_state.load_n, st.session_state.temp_c)
 
         st.divider()
         st.subheader("2. Self-Learning Engine Controls")
@@ -274,6 +298,7 @@ def main() -> None:
             crack_pct=st.session_state.crack_pct,
             vibration_boost=st.session_state.vibration_boost,
             degradation_rate=st.session_state.degradation_rate,
+            temp_c=st.session_state.temp_c,
         )
 
         if st.button("Ingest +10 New Readings & Update AI", type="primary", use_container_width=True):
@@ -300,6 +325,7 @@ def main() -> None:
         crack_pct=st.session_state.crack_pct,
         vibration_boost=st.session_state.vibration_boost,
         degradation_rate=st.session_state.degradation_rate,
+        temp_c=st.session_state.temp_c,
     )
 
     bundle = ensure_trained_pipeline(scenario)
@@ -307,10 +333,15 @@ def main() -> None:
     cv_result = bundle["cv_result"]
     horizon_df = bundle["horizon_df"]
     independent_result = bundle["independent_result"]
+    transfer_result = bundle["transfer_result"]
     forecast_df = bundle["forecast_df"]
     warning_info = bundle["warning_info"]
+    fem_df = bundle["fem_df"]
+    diagnosis_result = bundle["diagnosis_result"]
     clean_df = bundle["clean_df"]
     latest_row = clean_df.iloc[-1]
+    thermal_info = compute_thermal_offset(scenario.temp_c, scenario.structure_type, float(st.session_state.commissioning_baseline["ref_temp_c"]))
+    norm_dev = compute_load_normalized_deviation(latest_row, st.session_state.commissioning_baseline)
     sensor_cards = evaluate_sensor_health(latest_row, scenario.structure_type)
     sev = warning_info["severity"]
     badge_cls = "badge-critical" if sev == "CRITICAL" else ("badge-warning" if sev == "WARNING" else "badge-normal")
@@ -512,6 +543,18 @@ def main() -> None:
         iv3.metric("Independent RMSE", f"{independent_result['rmse']:.4f} mm")
         iv4.metric("Independent R²", f"{independent_result['r2']:.4f}")
 
+        st.markdown("**Commissioning Baseline, Temperature Compensation & Load-Normalized Deviation**")
+        cb = st.session_state.commissioning_baseline
+        c_cols = st.columns(4)
+        c_cols[0].metric("As-Built Compliance", f"{cb['baseline_compliance_mm_per_100kn']} mm/100kN", f"Proof Load {cb['proof_load_n']:,.0f} N")
+        c_cols[1].metric("Load-Normalized Deviation", f"{norm_dev['load_normalized_deviation_pct']:+.2f}%", f"{norm_dev['normalized_mm_per_100kn']} mm/100kN")
+        c_cols[2].metric("Thermal Deflection Offset", f"{thermal_info['thermal_disp_mm']:+.3f} mm", f"Temp {scenario.temp_c:.1f} °C")
+        c_cols[3].metric("Diagnosis (Fault vs Defect)", diagnosis_result["diagnosis"].split(" ")[0], f"Confidence {diagnosis_result['confidence_pct']}%")
+        st.info(f"**Cross-Channel Diagnosis ({diagnosis_result['diagnosis']}):** " + " ".join(diagnosis_result["reasons"]))
+
+        st.markdown("**FEM Mesh Convergence Validation (Euler-Bernoulli Cubic Elements, N = 4..64)**")
+        st.dataframe(fem_df, use_container_width=True, hide_index=True)
+
     elif active_page == "8. AI Model Performance":
         st.subheader("AI Model Performance, Time-Series CV & Horizon Backtest")
         k_cols = st.columns(4)
@@ -534,6 +577,13 @@ def main() -> None:
         fig_avp.add_trace(go.Scatter(x=eval_df["step"], y=eval_df["predicted_mm"], name="Predicted (mm)", line=dict(color="#f43f5e", width=2, dash="dot")))
         fig_avp.update_layout(template="plotly_dark", paper_bgcolor="rgba(15,23,42,0.5)", plot_bgcolor="rgba(7,11,20,0.6)", height=310, margin=dict(l=10, r=10, t=34, b=10), title="Chronological Actual vs. Predicted Deformation")
         st.plotly_chart(fig_avp, use_container_width=True)
+
+        st.markdown("**With Transfer Learning vs. Without Transfer Learning Comparison**")
+        tf1, tf2, tf3 = st.columns(3)
+        tf1.metric("Without Transfer R²", f"{transfer_result['cold_r2']:.4f}", f"MAE {transfer_result['cold_mae']:.4f} mm")
+        tf2.metric("With Transfer R²", f"{transfer_result['transfer_r2']:.4f}", f"MAE {transfer_result['transfer_mae']:.4f} mm")
+        tf3.metric("Transfer MAE Change", f"{transfer_result['mae_reduction_pct']:+.1f}%", f"{transfer_result['target_adapt_samples']} target adapt rows")
+        st.dataframe(transfer_result["summary_df"], use_container_width=True, hide_index=True)
 
         st.markdown("**Independent Structural Dataset Parity Verification (Unseen Seed & Phase)**")
         ind_eval = independent_result["eval_df"]
@@ -582,6 +632,9 @@ def main() -> None:
             warning_info=warning_info,
             benchmark_name=st.session_state.benchmark_name,
             independent_result=independent_result,
+            transfer_result=transfer_result,
+            diagnosis_result=diagnosis_result,
+            fem_df=fem_df,
         )
         st.markdown(report_md)
 

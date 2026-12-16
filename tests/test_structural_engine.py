@@ -10,8 +10,13 @@ from model_engine import (
     build_building_3d_figure,
     build_engineering_validation_report,
     build_structural_heatmap,
+    calibrate_commissioning_baseline,
     clean_and_impute_telemetry,
+    compare_transfer_vs_no_transfer,
+    compute_load_normalized_deviation,
     compute_physics_reading,
+    compute_thermal_offset,
+    diagnose_fault_vs_defect,
     evaluate_horizon_accuracy,
     evaluate_sensor_health,
     evaluate_warnings,
@@ -20,6 +25,7 @@ from model_engine import (
     generate_benchmark_dataset,
     generate_independent_validation_dataset,
     inject_sensor_faults,
+    run_fem_mesh_convergence,
     run_timeseries_cv,
     save_model_artifact,
     serialize_model_bytes,
@@ -92,11 +98,33 @@ class TestMasterStructuralTwin(unittest.TestCase):
         ind_df = generate_independent_validation_dataset("Bridge", n_steps=40, seed=999)
         ind_res = validate_on_independent_dataset(train_res["model"], ind_df)
         self.assertGreater(ind_res["r2"], 0.6)
+
+        baseline = calibrate_commissioning_baseline("Bridge", 350_000.0, 25.0)
+        norm_dev = compute_load_normalized_deviation(crit_df.iloc[-1], baseline)
+        self.assertIn("load_normalized_deviation_pct", norm_dev)
+
+        thermal_hot = compute_thermal_offset(42.0, "Bridge", 25.0)
+        self.assertGreater(thermal_hot["thermal_disp_mm"], 0.0)
+
+        diagnosis = diagnose_fault_vs_defect(crit_df.iloc[-1], audit, baseline, crit_scenario)
+        self.assertIn("DEFECT", diagnosis["diagnosis"])
+
+        fem_df = run_fem_mesh_convergence(420_000.0, 92.0, "Bridge")
+        self.assertEqual(len(fem_df), 5)
+        self.assertLess(fem_df.iloc[-1]["convergence_error_pct"], fem_df.iloc[0]["convergence_error_pct"])
+
+        src_df = generate_baseline_history(structure_type="Bridge", n_steps=80, seed=101)
+        tgt_df = generate_independent_validation_dataset("Building", n_steps=50, seed=555)
+        tr_cmp = compare_transfer_vs_no_transfer(src_df, tgt_df, target_adapt_count=14)
+        self.assertIn("mae_reduction_pct", tr_cmp)
+
         report = build_engineering_validation_report(
-            "Bridge", crit_scenario, train_res, cv, horizon_df, forecast_df, warnings, bench_name, independent_result=ind_res
+            "Bridge", crit_scenario, train_res, cv, horizon_df, forecast_df, warnings, bench_name,
+            independent_result=ind_res, transfer_result=tr_cmp, diagnosis_result=diagnosis, fem_df=fem_df
         )
         self.assertIn("Independent Structural Dataset Validation", report)
-        self.assertIn("Engineering Validation & Inspection Report", report)
+        self.assertIn("FEM Mesh Convergence Verification", report)
+        self.assertIn("Transfer Learning Evaluation", report)
 
 
 if __name__ == "__main__":

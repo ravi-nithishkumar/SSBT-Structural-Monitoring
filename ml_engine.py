@@ -360,6 +360,62 @@ def evaluate_horizon_accuracy(
     return pd.DataFrame(results)
 
 
+def compare_transfer_vs_no_transfer(
+    source_df: pd.DataFrame,
+    target_df: pd.DataFrame,
+    target_adapt_count: int = 16,
+) -> Dict[str, object]:
+    """
+    Compare 'With Transfer Learning' (source-pretrained Online SGD fine-tuned on small target batch)
+    versus 'Without Transfer Learning' (cold-start trained strictly on small target batch).
+    """
+    clean_src, _ = clean_and_impute_telemetry(source_df)
+    clean_tgt, _ = clean_and_impute_telemetry(target_df)
+
+    adapt_df = clean_tgt.iloc[:target_adapt_count]
+    test_df = clean_tgt.iloc[target_adapt_count:] if len(clean_tgt) > target_adapt_count + 4 else clean_tgt
+    X_test, y_test = test_df[FEATURE_COLUMNS], test_df[TARGET_COLUMN]
+
+    # 1. Without Transfer Learning (target-only cold start)
+    cold_model = OnlineAdaptiveModel()
+    cold_model.partial_fit_batch(adapt_df)
+    cold_preds = cold_model.predict(X_test)
+
+    # 2. With Transfer Learning (source-pretrained weights -> fine-tuned on target batch)
+    transfer_model = OnlineAdaptiveModel()
+    transfer_model.partial_fit_batch(clean_src)
+    transfer_model.partial_fit_batch(adapt_df)
+    transfer_preds = transfer_model.predict(X_test)
+
+    cold_mae = float(mean_absolute_error(y_test, cold_preds))
+    cold_rmse = float(np.sqrt(mean_squared_error(y_test, cold_preds)))
+    cold_r2 = float(r2_score(y_test, cold_preds)) if len(y_test) > 1 else 1.0
+
+    tr_mae = float(mean_absolute_error(y_test, transfer_preds))
+    tr_rmse = float(np.sqrt(mean_squared_error(y_test, transfer_preds)))
+    tr_r2 = float(r2_score(y_test, transfer_preds)) if len(y_test) > 1 else 1.0
+
+    mae_gain_pct = ((cold_mae - tr_mae) / max(1e-4, cold_mae)) * 100.0
+
+    return {
+        "target_adapt_samples": int(len(adapt_df)),
+        "target_test_samples": int(len(test_df)),
+        "cold_mae": round(cold_mae, 4),
+        "cold_rmse": round(cold_rmse, 4),
+        "cold_r2": round(cold_r2, 4),
+        "transfer_mae": round(tr_mae, 4),
+        "transfer_rmse": round(tr_rmse, 4),
+        "transfer_r2": round(tr_r2, 4),
+        "mae_reduction_pct": round(mae_gain_pct, 2),
+        "summary_df": pd.DataFrame(
+            [
+                {"Method": "Without Transfer (Target Cold Start)", "Adapt Samples": len(adapt_df), "Test MAE (mm)": round(cold_mae, 4), "Test RMSE (mm)": round(cold_rmse, 4), "Test R²": round(cold_r2, 4)},
+                {"Method": "With Transfer (Source -> Target Fine-Tune)", "Adapt Samples": len(adapt_df), "Test MAE (mm)": round(tr_mae, 4), "Test RMSE (mm)": round(tr_rmse, 4), "Test R²": round(tr_r2, 4)},
+            ]
+        ),
+    }
+
+
 def validate_on_independent_dataset(
     model: object,
     independent_df: pd.DataFrame,
@@ -397,6 +453,9 @@ def build_engineering_validation_report(
     warning_info: Dict[str, object],
     benchmark_name: str,
     independent_result: Optional[Dict[str, object]] = None,
+    transfer_result: Optional[Dict[str, object]] = None,
+    diagnosis_result: Optional[Dict[str, object]] = None,
+    fem_df: Optional[pd.DataFrame] = None,
 ) -> str:
     """Compile a detailed engineering inspection and validation report in Markdown."""
     faults = train_result["fault_audit"]
@@ -419,6 +478,26 @@ def build_engineering_validation_report(
             f"\n## 5. Independent Structural Dataset Validation (Zero-Shot Unseen Test Set)\n"
             f"- **Independent Validation Samples:** `{independent_result['samples']}`\n"
             f"- **Independent MAE / RMSE / R²:** `{independent_result['mae']} mm` / `{independent_result['rmse']} mm` / `{independent_result['r2']}`\n"
+        )
+
+    extra_block = ""
+    if transfer_result is not None:
+        extra_block += (
+            f"\n## 7. Transfer Learning Evaluation (With Transfer vs Without Transfer)\n"
+            f"- **Without Transfer (Target Cold Start):** `MAE={transfer_result['cold_mae']} mm`, `R²={transfer_result['cold_r2']}`\n"
+            f"- **With Transfer (Source -> Target Fine-Tune):** `MAE={transfer_result['transfer_mae']} mm`, `R²={transfer_result['transfer_r2']}` (`{transfer_result['mae_reduction_pct']:+.1f}%` MAE change)\n"
+        )
+    if diagnosis_result is not None:
+        extra_block += (
+            f"\n## 8. Fault vs Defect & Temperature-Compensated Diagnosis\n"
+            f"- **Diagnosis:** `{diagnosis_result['diagnosis']}` (Confidence `{diagnosis_result['confidence_pct']}%`)\n"
+            f"- **Load-Normalized Deviation:** `{diagnosis_result['load_normalized_deviation_pct']:+.2f}%` | **Ambient Temp:** `{scenario.temp_c:.1f} °C`\n"
+        )
+    if fem_df is not None and not fem_df.empty:
+        finest = fem_df.iloc[-1]
+        extra_block += (
+            f"\n## 9. FEM Mesh Convergence Verification\n"
+            f"- **Mesh Range:** `4 -> {int(finest['elements'])} Euler-Bernoulli Elements` | **Finest FEM:** `{finest['fem_deflection_mm']} mm` vs **Analytical:** `{finest['analytical_mm']} mm` (`{finest['convergence_error_pct']}%` error)\n"
         )
 
     return f"""# SSBT Smart Structure — Engineering Validation & Inspection Report
@@ -462,5 +541,5 @@ def build_engineering_validation_report(
 - **Flatline Hits:** {faults['flatline_hits']}
 - **Spike Outliers:** {faults['spike_hits']}
 - **Statistical Z-Score Anomalies:** {faults.get('anomaly_hits', 0)}
-{ind_block}
+{ind_block}{extra_block}
 """
