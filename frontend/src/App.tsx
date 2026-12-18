@@ -102,6 +102,12 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-[#060d1a] text-slate-100">
+      {mobileNavOpen && (
+        <div
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 z-30 bg-black/65 backdrop-blur-xs lg:hidden"
+        />
+      )}
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-800/90 bg-[#081222] transition-transform lg:static lg:translate-x-0 ${
@@ -205,22 +211,23 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#060d1a]/90 px-5 py-3.5 backdrop-blur">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#060d1a]/90 px-3.5 py-3 backdrop-blur sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="rounded-lg border border-slate-700 p-1.5 text-slate-300 lg:hidden"
+              aria-label="Open Navigation Menu"
+              className="shrink-0 rounded-lg border border-slate-700 p-1.5 text-slate-300 lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div>
-              <h1 className="text-sm font-bold tracking-wide text-white sm:text-base">
+            <div className="min-w-0">
+              <h1 className="truncate text-xs font-bold tracking-wide text-white sm:text-base">
                 SMART STRUCTURE – SELF-LEARNING DEFORMATION PREDICTION SYSTEM (SSBT)
               </h1>
-              <p className="text-xs text-slate-400">
+              <p className="truncate text-[11px] text-slate-400 sm:text-xs">
                 Active Module: <span className="text-cyan-300">{activeNav.label}</span>
                 {dashboard && (
-                  <span className="ml-2 font-mono text-slate-500">
+                  <span className="ml-2 hidden font-mono text-slate-500 sm:inline">
                     | {dashboard.structure.id} ({dashboard.structure.location})
                   </span>
                 )}
@@ -228,19 +235,36 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {dashboard && <ConditionBadge condition={dashboard.health_summary.condition} />}
             <button
               onClick={handleRefresh}
               className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0a1628] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-500/50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
-              Refresh
+              <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-5 lg:p-6">
+        {/* Mobile Quick Module Selector */}
+        <div className="flex gap-1.5 overflow-x-auto border-b border-slate-800/80 bg-[#081222] px-3.5 py-2 lg:hidden">
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                activeTab === item.id
+                  ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+                  : 'bg-[#060d1a] text-slate-400'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <main className="flex-1 p-3.5 sm:p-5 lg:p-6">
           {!dashboard ? (
             <div className="flex h-64 items-center justify-center text-sm text-slate-400">
               Loading structural monitoring workspace...

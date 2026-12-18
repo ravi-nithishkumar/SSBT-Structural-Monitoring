@@ -214,6 +214,19 @@ export interface SSBTStageBreakdown {
   stiffness_ratio: number;
 }
 
+export interface SSBTScenarioValidation {
+  scenario_id: string;
+  scenario_name: string;
+  description: string;
+  ssbt_error_mm: number;
+  oma_error_mm: number;
+  fem_error_mm: number;
+  ssbt_error_pct: number;
+  oma_error_pct: number;
+  fem_error_pct: number;
+  ssbt_advantage_vs_oma_pct: number;
+}
+
 export interface SSBTValidationBenchmark {
   ssbt_baseline_disp_mm: number;
   oma_only_baseline_disp_mm: number;
@@ -225,7 +238,11 @@ export interface SSBTValidationBenchmark {
   ssbt_init_error_pct: number;
   oma_init_error_pct: number;
   fem_init_error_pct: number;
+  ssbt_strain_error_pct: number;
+  ssbt_freq_error_pct: number;
+  confidence_interval_95_mm: [number, number];
   thermal_variance_reduction_pct: number;
+  numerical_scenarios: SSBTScenarioValidation[];
   sensitivity_sweep: Array<{
     eta_boundary: number;
     op_disp_mm: number;

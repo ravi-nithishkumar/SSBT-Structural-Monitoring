@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { StructureDashboard } from '../types/shm';
 import type { BackendMode } from './apiClient';
+import { computeSSBTTransferLocal } from './ssbtMath';
 
 export async function exportDashboardPdf(
   dashboard: StructureDashboard,
@@ -80,6 +81,46 @@ export async function exportDashboardPdf(
       ],
       headStyles: { fillColor: [14, 116, 144] },
     });
+  }
+
+  if (structure.structure_type === 'new' && construction_stages.length > 0 && baseline) {
+    const ssbtEval = computeSSBTTransferLocal(
+      construction_stages,
+      structure.thermal_ref_c,
+      structure.thermal_beta_disp,
+      structure.thermal_beta_strain,
+      {
+        gamma_disp: baseline.params?.gamma_disp ?? 1.05,
+        gamma_strain: baseline.params?.gamma_strain ?? 1.04,
+        delta_disp_commissioning_mm: baseline.params?.delta_disp_commissioning_mm ?? 0.35,
+        delta_strain_commissioning_ue: baseline.params?.delta_strain_commissioning_ue ?? 18.0,
+        eta_boundary: baseline.params?.eta_boundary ?? 0.98,
+        fem_penalty_alpha: baseline.params?.fem_penalty_alpha ?? 1.5,
+      },
+      dashboard.sensor_readings
+    );
+    const bm = ssbtEval.validation_benchmark;
+    if (bm) {
+      autoTable(doc, {
+        startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+        head: [['SSBT Numerical Validation (Simulated Only)', 'SSBT Err %', 'OMA-Only Err %', 'Nominal FEM Err %']],
+        body: [
+          [
+            `Commissioning Window (CI95: [${bm.confidence_interval_95_mm[0]}, ${bm.confidence_interval_95_mm[1]}] mm)`,
+            `${bm.ssbt_init_error_pct}%`,
+            `${bm.oma_init_error_pct}%`,
+            `${bm.fem_init_error_pct}%`,
+          ],
+          ...bm.numerical_scenarios.map((s) => [
+            `${s.scenario_id}: ${s.scenario_name}`,
+            `${s.ssbt_error_pct}%`,
+            `${s.oma_error_pct}%`,
+            `${s.fem_error_pct}%`,
+          ]),
+        ],
+        headStyles: { fillColor: [10, 22, 40] },
+      });
+    }
   }
 
   if (construction_stages.length > 0) {

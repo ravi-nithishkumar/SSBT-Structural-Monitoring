@@ -17,7 +17,7 @@ import {
   evaluateQuarantineLocal,
   runLocalSequencePredictor,
   summarizeHealthLocal,
-} from './ssbtMath';
+} from './ssbtMath.ts';
 
 export type BackendMode = 'fastapi_sqlite' | 'local_simulation_fallback';
 

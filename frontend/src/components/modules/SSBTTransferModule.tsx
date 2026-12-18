@@ -187,29 +187,29 @@ export const SSBTTransferModule: React.FC<{
       {benchmark && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricTile
-            label="SSBT Init Error vs. Window"
-            value={`${benchmark.ssbt_init_error_pct}%`}
-            subtext={`|${benchmark.ssbt_baseline_disp_mm} - ${benchmark.commissioning_window_mean_mm}| = ${benchmark.ssbt_init_error_mm} mm`}
+            label="Baseline Transfer Accuracy"
+            value={`${(100 - benchmark.ssbt_init_error_pct).toFixed(2)}%`}
+            subtext={`95% CI: [${benchmark.confidence_interval_95_mm[0]}, ${benchmark.confidence_interval_95_mm[1]}] mm`}
             accent="cyan"
             icon={<Sigma className="h-4 w-4" />}
           />
           <MetricTile
-            label="OMA-Only Init Error"
-            value={`${benchmark.oma_init_error_pct}%`}
-            subtext={`1st Sample: ${benchmark.oma_only_baseline_disp_mm} mm (Δ=${benchmark.oma_init_error_mm} mm)`}
-            accent="amber"
+            label="SSBT vs. OMA-Only Error"
+            value={`${benchmark.ssbt_init_error_pct}% vs ${benchmark.oma_init_error_pct}%`}
+            subtext={`SSBT Δ=${benchmark.ssbt_init_error_mm} mm | OMA Δ=${benchmark.oma_init_error_mm} mm`}
+            accent="emerald"
           />
           <MetricTile
-            label="Nominal FEM Error"
-            value={`${benchmark.fem_init_error_pct}%`}
-            subtext={`Design FEM: ${benchmark.fem_nominal_baseline_disp_mm} mm (Δ=${benchmark.fem_init_error_mm} mm)`}
-            accent="rose"
+            label="Strain & Freq Continuity Err"
+            value={`${benchmark.ssbt_strain_error_pct}% / ${benchmark.ssbt_freq_error_pct}%`}
+            subtext={`Nominal FEM Disp Err: ${benchmark.fem_init_error_pct}%`}
+            accent="amber"
           />
           <MetricTile
             label="Thermal Residual Reduction"
             value={`${benchmark.thermal_variance_reduction_pct}%`}
             subtext={`Transfer Confidence C_SSBT: ${((activeAnalysis?.transfer_confidence ?? 0) * 100).toFixed(1)}%`}
-            accent="emerald"
+            accent="cyan"
           />
         </div>
       )}
@@ -336,45 +336,109 @@ export const SSBTTransferModule: React.FC<{
 
       {/* Benchmark & Sensitivity Validation Row */}
       {benchmark && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <SectionCard
-            title="Mathematical Benchmark: SSBT vs. OMA-Only vs. Nominal FEM"
-            subtitle={`Initialization error (%) relative to healthy commissioning mean (${benchmark.commissioning_window_mean_mm} mm)`}
-            badge="Live Ablation"
-          >
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={benchmarkChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="method" stroke="#94a3b8" fontSize={11} />
-                  <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
-                  <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
-                  <Bar dataKey="InitErrorPct" name="Initialization Error (%)" fill="#22d3ee" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </SectionCard>
+        <>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <SectionCard
+              title="Baseline Transfer Accuracy: SSBT vs. OMA vs. FEM"
+              subtitle={`Initialization error (%) relative to commissioning window mean (${benchmark.commissioning_window_mean_mm} mm)`}
+              badge="Simulated Benchmark"
+            >
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={benchmarkChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="method" stroke="#94a3b8" fontSize={11} />
+                    <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
+                    <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                    <Bar dataKey="InitErrorPct" name="Initialization Error (%)" fill="#22d3ee" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </SectionCard>
 
+            <SectionCard
+              title="Boundary Stiffness Sensitivity Sweep (η_bc)"
+              subtitle="Transferred displacement and SSBT confidence across η_bc ∈ [0.88, 1.08]"
+            >
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={benchmark.sensitivity_sweep}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="eta_boundary" stroke="#94a3b8" fontSize={11} />
+                    <YAxis yAxisId="left" stroke="#22d3ee" fontSize={11} unit=" mm" domain={['auto', 'auto']} />
+                    <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={11} domain={[0, 1]} />
+                    <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Line yAxisId="left" type="monotone" dataKey="op_disp_mm" name="Op. Baseline (mm)" stroke="#22d3ee" strokeWidth={2} />
+                    <Line yAxisId="right" type="monotone" dataKey="transfer_confidence" name="Confidence C_SSBT" stroke="#10b981" strokeWidth={2} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </SectionCard>
+          </div>
+
+          {/* 4-Scenario Numerical Validation Matrix */}
           <SectionCard
-            title="Boundary Stiffness Sensitivity Sweep (η_bc)"
-            subtitle="Transferred displacement and SSBT confidence across η_bc ∈ [0.88, 1.08]"
+            title="SSBT Multi-Scenario Numerical Validation Matrix"
+            subtitle="Controlled synthetic stress-tests separating numerical verification from physical field validation (Pending)"
+            badge="Simulated Numerical Results"
           >
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={benchmark.sensitivity_sweep}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="eta_boundary" stroke="#94a3b8" fontSize={11} />
-                  <YAxis yAxisId="left" stroke="#22d3ee" fontSize={11} unit=" mm" domain={['auto', 'auto']} />
-                  <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={11} domain={[0, 1]} />
-                  <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Line yAxisId="left" type="monotone" dataKey="op_disp_mm" name="Op. Baseline (mm)" stroke="#22d3ee" strokeWidth={2} />
-                  <Line yAxisId="right" type="monotone" dataKey="transfer_confidence" name="Confidence C_SSBT" stroke="#10b981" strokeWidth={2} />
-                </LineChart>
-              </ResponsiveContainer>
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={benchmark.numerical_scenarios}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="scenario_id" stroke="#94a3b8" fontSize={11} />
+                    <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
+                    <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar dataKey="ssbt_error_pct" name="Proposed SSBT (%)" fill="#06b6d4" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="oma_error_pct" name="OMA-Only (%)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="fem_error_pct" name="Nominal FEM (%)" fill="#64748b" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-slate-800 lg:col-span-2">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="bg-[#060d1a] text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2">Scenario</th>
+                      <th className="px-3 py-2">Condition (Simulated)</th>
+                      <th className="px-3 py-2">SSBT Err</th>
+                      <th className="px-3 py-2">OMA Err</th>
+                      <th className="px-3 py-2">FEM Err</th>
+                      <th className="px-3 py-2">Δ vs OMA</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800 text-slate-200">
+                    {benchmark.numerical_scenarios.map((scn) => (
+                      <tr key={scn.scenario_id}>
+                        <td className="px-3 py-2 text-cyan-300">{scn.scenario_id}</td>
+                        <td className="px-3 py-2 font-sans">
+                          <div className="font-medium text-white">{scn.scenario_name}</div>
+                          <div className="text-[11px] text-slate-400">{scn.description}</div>
+                        </td>
+                        <td className="px-3 py-2 text-cyan-300">{scn.ssbt_error_pct}%</td>
+                        <td className="px-3 py-2 text-amber-300">{scn.oma_error_pct}%</td>
+                        <td className="px-3 py-2">{scn.fem_error_pct}%</td>
+                        <td className="px-3 py-2 text-emerald-300">
+                          {scn.ssbt_advantage_vs_oma_pct >= 0
+                            ? `+${scn.ssbt_advantage_vs_oma_pct}% better`
+                            : `${scn.ssbt_advantage_vs_oma_pct}%`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-lg border border-slate-800 bg-[#060d1a] p-3.5 font-mono text-[11px] text-slate-300">
+              <span className="text-cyan-400">Formulation:</span> δ̃_s = δ_s − β_δ(T_s − T_ref) | w_s^eff ∝ w_s·(0.65 + 0.35·Mat_s)·exp(−α_FEM·|e_FEM,s|) | δ_0,op = γ_δ·Σ(w_s^eff·δ̃_s) + Δδ_SDL | CI_95% = δ_0,op ± 1.96·σ_transfer
             </div>
           </SectionCard>
-        </div>
+        </>
       )}
 
       {/* Deviation Analysis + Stage Breakdown */}

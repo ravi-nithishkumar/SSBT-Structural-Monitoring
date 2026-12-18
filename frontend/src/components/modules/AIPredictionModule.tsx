@@ -68,6 +68,16 @@ export const AIPredictionModule: React.FC<{
 
   const splitStep = activeRun?.predictions.find((p) => p.split === 'test')?.step;
 
+  // Merge LSTM and GRU predictions for simultaneous Actual vs. LSTM vs. GRU visualization
+  const dualChartData = (activeRun?.predictions ?? []).map((pt, idx) => ({
+    step: pt.step,
+    actual_mm: pt.actual_mm,
+    lstm_mm: lstmRun?.predictions[idx]?.predicted_mm,
+    gru_mm: gruRun?.predictions[idx]?.predicted_mm,
+    lstm_abs_err: lstmRun?.predictions[idx]?.abs_error_mm,
+    gru_abs_err: gruRun?.predictions[idx]?.abs_error_mm,
+  }));
+
   return (
     <div className="space-y-5">
       <SimulatedBanner text="Real BPTT-trained LSTM & GRU networks (or TensorFlow/Keras when FastAPI is attached) evaluated on a chronological 70% Train / 30% Holdout Test split. Metrics are computed directly from actual residuals — never fabricated." />
@@ -210,16 +220,16 @@ export const AIPredictionModule: React.FC<{
           </div>
         </SectionCard>
 
-        {/* Actual vs Predicted Graph */}
+        {/* Actual vs Predicted Graph (Dual LSTM & GRU Overlay) */}
         <SectionCard
-          title="Actual vs. Predicted Structural Deformation"
-          subtitle="Chronological 70% Train / 30% Holdout Test evaluation"
-          badge={activeRun?.model_type ?? modelType}
+          title="Actual vs. Predicted Deformation (LSTM vs. GRU)"
+          subtitle="Chronological 70% Train / 30% Holdout Test overlay comparing LSTM and GRU trajectories"
+          badge="Dual Overlay"
           className="lg:col-span-2"
         >
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={activeRun?.predictions ?? []}>
+              <LineChart data={dualChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="step" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} unit=" mm" domain={['auto', 'auto']} />
@@ -234,14 +244,26 @@ export const AIPredictionModule: React.FC<{
                   />
                 )}
                 <Line type="monotone" dataKey="actual_mm" name="Actual Disp (mm)" stroke="#22d3ee" strokeWidth={2.5} />
-                <Line
-                  type="monotone"
-                  dataKey="predicted_mm"
-                  name={`${activeRun?.model_type ?? modelType} Predicted (mm)`}
-                  stroke="#f59e0b"
-                  strokeWidth={2}
-                  strokeDasharray="5 5"
-                />
+                {lstmRun && (
+                  <Line
+                    type="monotone"
+                    dataKey="lstm_mm"
+                    name="LSTM Predicted (mm)"
+                    stroke="#f59e0b"
+                    strokeWidth={2}
+                    strokeDasharray="5 5"
+                  />
+                )}
+                {gruRun && (
+                  <Line
+                    type="monotone"
+                    dataKey="gru_mm"
+                    name="GRU Predicted (mm)"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    strokeDasharray="3 3"
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -269,19 +291,19 @@ export const AIPredictionModule: React.FC<{
 
         {/* Prediction Error Chart */}
         <SectionCard
-          title="Pointwise Residual & Error Distribution"
-          subtitle="Residual e_t = y_t - ŷ_t across train and holdout windows"
+          title="LSTM vs. GRU Absolute Prediction Error"
+          subtitle="Step-by-step |y_t - ŷ_t| comparison across train and holdout windows"
         >
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={activeRun?.predictions ?? []}>
+              <BarChart data={dualChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
                 <XAxis dataKey="step" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} unit=" mm" />
                 <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="error_mm" name="Residual Error (mm)" fill="#06b6d4" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="abs_error_mm" name="Absolute Error |e_t| (mm)" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                {lstmRun && <Bar dataKey="lstm_abs_err" name="LSTM |Error| (mm)" fill="#f59e0b" radius={[4, 4, 0, 0]} />}
+                {gruRun && <Bar dataKey="gru_abs_err" name="GRU |Error| (mm)" fill="#10b981" radius={[4, 4, 0, 0]} />}
               </BarChart>
             </ResponsiveContainer>
           </div>
