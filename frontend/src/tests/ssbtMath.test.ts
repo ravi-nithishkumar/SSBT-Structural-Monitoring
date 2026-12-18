@@ -1,0 +1,155 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  classifyHealthStatusLocal,
+  computeExistingBaselineLocal,
+  computeMaeRmse,
+  computeSSBTTransferLocal,
+  evaluateQuarantineLocal,
+  normalizeThermal,
+  runLocalSequencePredictor,
+} from '../services/ssbtMath.ts';
+import type { ConstructionStage, SensorReading } from '../types/shm.ts';
+
+test('normalizeThermal compensates linear temperature delta', () => {
+  const res = normalizeThermal(4.0, 200, 25, 20, 0.05, 4.0);
+  assert.equal(res.dispNormMm, 3.75);
+  assert.equal(res.strainNormUe, 180);
+});
+
+test('computeSSBTTransferLocal produces bounded transfer confidence and operational baseline', () => {
+  const stages: ConstructionStage[] = [
+    {
+      structure_id: 'S1',
+      stage_order: 1,
+      stage_key: 'foundation',
+      stage_name: 'Foundation Stage',
+      recorded_date: '2026-02-01',
+      displacement_mm: 0.9,
+      strain_ue: 40,
+      vibration_hz: 14.0,
+      temperature_c: 20,
+      fem_displacement_mm: 0.85,
+      fem_frequency_hz: 14.2,
+      concrete_maturity_pct: 85,
+      confidence_weight: 0.25,
+      notes: '',
+    },
+    {
+      structure_id: 'S1',
+      stage_order: 4,
+      stage_key: 'completion',
+      stage_name: 'Structural Completion',
+      recorded_date: '2026-06-01',
+      displacement_mm: 4.5,
+      strain_ue: 230,
+      vibration_hz: 5.8,
+      temperature_c: 20,
+      fem_displacement_mm: 4.4,
+      fem_frequency_hz: 5.9,
+      concrete_maturity_pct: 100,
+      confidence_weight: 0.75,
+      notes: '',
+    },
+  ];
+  const res = computeSSBTTransferLocal(stages, 20, 0.045, 4.2, {
+    gamma_disp: 1.05,
+    gamma_strain: 1.04,
+    delta_disp_commissioning_mm: 0.35,
+    delta_strain_commissioning_ue: 18,
+    eta_boundary: 0.98,
+  });
+
+  assert.equal(res.is_prototype_algorithm, true);
+  assert.ok(res.op_disp_mm > res.const_disp_mm);
+  assert.ok(res.transfer_confidence > 0 && res.transfer_confidence <= 1);
+  assert.equal(res.stage_breakdown.length, 2);
+});
+
+test('computeExistingBaselineLocal blends FEM and initial operational window', () => {
+  const res = computeExistingBaselineLocal({
+    inspection_condition_factor: 0.8,
+    fem_reference_displacement_mm: 8.0,
+    fem_reference_strain_ue: 300,
+    fem_reference_frequency_hz: 4.5,
+    initial_op_window_disp_mm: 9.0,
+    initial_op_window_strain_ue: 350,
+    initial_op_window_freq_hz: 4.0,
+  });
+  assert.equal(res.workflow_mode, 'existing_inspection');
+  assert.equal(res.const_disp_mm, null);
+  assert.equal(res.op_disp_mm, 8.2);
+});
+
+test('classifyHealthStatusLocal enforces Normal, Warning, and Critical bounds', () => {
+  assert.equal(classifyHealthStatusLocal(3.2, -2.0), 'Normal');
+  assert.equal(classifyHealthStatusLocal(11.0, -4.0), 'Warning');
+  assert.equal(classifyHealthStatusLocal(22.0, -5.0), 'Critical');
+  assert.equal(classifyHealthStatusLocal(4.0, -19.0), 'Critical');
+});
+
+test('computeMaeRmse and sequence predictor calculate real non-negative metrics', () => {
+  const m = computeMaeRmse([5.0, 6.0], [4.5, 6.5]);
+  assert.equal(m.mae, 0.5);
+  assert.equal(m.rmse, 0.5);
+
+  const readings: SensorReading[] = Array.from({ length: 8 }, (_, i) => ({
+    id: i + 1,
+    structure_id: 'S1',
+    device_id: 'D1',
+    source_type: 'simulated',
+    timestamp_utc: `2026-10-0${i + 1}T08:00:00Z`,
+    displacement_mm: 5.0 + i * 0.1,
+    strain_ue: 250 + i * 2,
+    vibration_hz: 5.7 - i * 0.02,
+    vibration_rms_g: 0.012,
+    temperature_c: 21,
+    validated: true,
+    quarantine_status: 'validated',
+    validation_notes: '',
+  }));
+
+  const lstm = runLocalSequencePredictor('S1', readings, 'LSTM', 3, 16, 20);
+  const gru = runLocalSequencePredictor('S1', readings, 'GRU', 3, 16, 20);
+  assert.equal(lstm.sample_count, 5);
+  assert.ok(lstm.mae >= 0 && lstm.rmse >= lstm.mae);
+  assert.ok(gru.mae >= 0 && gru.rmse >= gru.mae);
+});
+
+test('evaluateQuarantineLocal blocks unverified spikes as significant deviations', () => {
+  const readings: SensorReading[] = [
+    ...Array.from({ length: 4 }, (_, i) => ({
+      id: i + 1,
+      structure_id: 'S1',
+      device_id: 'D1',
+      source_type: 'simulated',
+      timestamp_utc: `2026-10-0${i + 1}T08:00:00Z`,
+      displacement_mm: 5.0,
+      strain_ue: 250,
+      vibration_hz: 5.7,
+      vibration_rms_g: 0.012,
+      temperature_c: 21,
+      validated: true,
+      quarantine_status: 'validated' as const,
+      validation_notes: '',
+    })),
+    {
+      id: 99,
+      structure_id: 'S1',
+      device_id: 'ESP32',
+      source_type: 'simulated_esp32',
+      timestamp_utc: '2026-10-10T08:00:00Z',
+      displacement_mm: 9.8,
+      strain_ue: 450,
+      vibration_hz: 4.1,
+      vibration_rms_g: 0.04,
+      temperature_c: 22,
+      validated: false,
+      quarantine_status: 'pending_review',
+      validation_notes: '',
+    },
+  ];
+  const q = evaluateQuarantineLocal(readings, 5.0);
+  assert.equal(q.length, 1);
+  assert.equal(q[0].significant_deviation, true);
+});

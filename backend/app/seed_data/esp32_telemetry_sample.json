@@ -1,0 +1,22 @@
+{
+  "disclaimer": "SIMULATED ESP32 TELEMETRY PAYLOAD FOR FUTURE HARDWARE INTEGRATION TESTING",
+  "device_id": "ESP32-SHM-NODE-04",
+  "firmware_version": "0.9.2-proto",
+  "structure_id": "STR-NEW-001",
+  "protocol": "REST_OR_MQTT",
+  "mqtt_topic": "ssbt/structures/STR-NEW-001/telemetry",
+  "timestamp_utc": "2026-12-18T06:55:00Z",
+  "is_simulated": true,
+  "channels": {
+    "displacement_mm": 5.31,
+    "strain_ue": 274.8,
+    "vibration_hz": 5.66,
+    "vibration_rms_g": 0.014,
+    "temperature_c": 21.4
+  },
+  "diagnostics": {
+    "rssi_dbm": -64,
+    "battery_v": 3.87,
+    "sampling_rate_hz": 100
+  }
+}

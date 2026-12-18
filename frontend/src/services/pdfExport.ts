@@ -1,0 +1,118 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import type { StructureDashboard } from '../types/shm';
+import type { BackendMode } from './apiClient';
+
+export async function exportDashboardPdf(
+  dashboard: StructureDashboard,
+  backendMode: BackendMode
+): Promise<void> {
+  const { structure, baseline, construction_stages, health_summary, ai_runs } = dashboard;
+
+  if (backendMode === 'fastapi_sqlite') {
+    try {
+      const apiBase = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+      const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SSBT_SHM_Report_${structure.id}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+    } catch {
+      // Fallback to client-side jsPDF
+    }
+  }
+
+  const doc = new jsPDF();
+  doc.setFontSize(14);
+  doc.setTextColor(10, 22, 40);
+  doc.text('CONSTRUCTION-TO-OPERATION SMART SHM SYSTEM (SSBT)', 14, 18);
+
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Structure: ${structure.name} (${structure.id}) | Generated: ${new Date().toISOString()}`,
+    14,
+    25
+  );
+
+  doc.setFillColor(254, 242, 242);
+  doc.rect(14, 29, 182, 12, 'F');
+  doc.setFontSize(8);
+  doc.setTextColor(153, 27, 27);
+  doc.text(
+    'PROTOTYPE DISCLAIMER: All datasets, FEM proxies, and baseline transfers are simulated. This report does NOT diagnose real-world safety.',
+    16,
+    36,
+    { maxWidth: 178 }
+  );
+
+  autoTable(doc, {
+    startY: 46,
+    head: [['Profile / Health Metric', 'Value']],
+    body: [
+      ['Structure ID / Name', `${structure.id} — ${structure.name}`],
+      ['Workflow Type', structure.structure_type === 'new' ? 'Workflow A: New Structure' : 'Workflow B: Existing Structure'],
+      ['Typology & Location', `${structure.typology} (${structure.location})`],
+      ['Simulated Condition', health_summary.condition],
+      ['Latest Displacement Deviation', `${health_summary.latest_disp_deviation_pct}%`],
+      ['Latest Stiffness Proxy Change', `${health_summary.latest_stiffness_change_pct}%`],
+    ],
+    headStyles: { fillColor: [10, 22, 40] },
+  });
+
+  if (baseline) {
+    autoTable(doc, {
+      startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+      head: [['Baseline Parameter', 'Value']],
+      body: [
+        ['Workflow Mode', baseline.workflow_mode],
+        ['Construction-Derived Disp (mm)', baseline.const_disp_mm !== null ? `${baseline.const_disp_mm}` : 'N/A (Existing)'],
+        ['Operational Initial Disp (mm)', `${baseline.op_disp_mm}`],
+        ['Operational Initial Strain (ue)', `${baseline.op_strain_ue}`],
+        ['Operational Initial Freq (Hz)', `${baseline.op_freq_hz}`],
+        ['Transfer Confidence Index', `${baseline.transfer_confidence}`],
+      ],
+      headStyles: { fillColor: [14, 116, 144] },
+    });
+  }
+
+  if (construction_stages.length > 0) {
+    autoTable(doc, {
+      startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+      head: [['Order', 'Stage', 'Disp (mm)', 'Strain (ue)', 'Freq (Hz)', 'Temp (C)']],
+      body: construction_stages.map((s) => [
+        String(s.stage_order),
+        s.stage_name,
+        s.displacement_mm.toFixed(2),
+        s.strain_ue.toFixed(1),
+        s.vibration_hz.toFixed(2),
+        s.temperature_c.toFixed(1),
+      ]),
+      headStyles: { fillColor: [10, 22, 40] },
+    });
+  }
+
+  if (ai_runs.length > 0) {
+    autoTable(doc, {
+      startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+      head: [['Model', 'Engine', 'Seq Len', 'Epochs', 'MAE (mm)', 'RMSE (mm)']],
+      body: ai_runs.slice(0, 6).map((r) => [
+        r.model_type,
+        r.engine_mode,
+        String(r.seq_length),
+        String(r.epochs),
+        r.mae.toFixed(4),
+        r.rmse.toFixed(4),
+      ]),
+      headStyles: { fillColor: [14, 116, 144] },
+    });
+  }
+
+  doc.save(`SSBT_SHM_Report_${structure.id}.pdf`);
+}

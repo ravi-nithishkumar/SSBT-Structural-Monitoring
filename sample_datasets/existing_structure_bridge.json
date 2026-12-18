@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "dataset_name": "Simulated Legacy Steel-Concrete Viaduct (Existing Structure - Workflow B)",
+    "is_simulated": true,
+    "disclaimer": "SIMULATED RESEARCH DATASET - NOT FROM PHYSICAL HARDWARE OR VALIDATED FIELD EXPERIMENT",
+    "structure_id": "STR-EXT-002",
+    "structure_type": "existing",
+    "typology": "15-Year-Old Steel-Concrete Composite Girder Span",
+    "location": "Simulated Testbed Zone B",
+    "thermal_reference_c": 20.0,
+    "thermal_beta_disp": 0.062,
+    "thermal_beta_strain": 5.1
+  },
+  "inspection_and_fem_baseline": {
+    "inspection_date": "2026-08-15",
+    "inspection_condition_factor": 0.88,
+    "visual_notes": "Hairline flexural cracks observed near midspan soffit; bearings functional.",
+    "fem_reference_displacement_mm": 8.40,
+    "fem_reference_strain_ue": 345.0,
+    "fem_reference_frequency_hz": 4.25,
+    "initial_op_window_disp_mm": 8.95,
+    "initial_op_window_strain_ue": 368.0,
+    "initial_op_window_freq_hz": 4.08
+  },
+  "operational_series": [
+    { "timestamp": "2026-09-05T08:00:00Z", "displacement_mm": 8.92, "strain_ue": 366.5, "vibration_hz": 4.09, "temperature_c": 21.0, "validated": true },
+    { "timestamp": "2026-09-12T08:00:00Z", "displacement_mm": 9.01, "strain_ue": 370.2, "vibration_hz": 4.07, "temperature_c": 22.3, "validated": true },
+    { "timestamp": "2026-09-19T08:00:00Z", "displacement_mm": 9.10, "strain_ue": 374.0, "vibration_hz": 4.05, "temperature_c": 23.1, "validated": true },
+    { "timestamp": "2026-09-26T08:00:00Z", "displacement_mm": 9.18, "strain_ue": 378.4, "vibration_hz": 4.02, "temperature_c": 21.5, "validated": true },
+    { "timestamp": "2026-10-03T08:00:00Z", "displacement_mm": 9.35, "strain_ue": 384.2, "vibration_hz": 3.98, "temperature_c": 20.8, "validated": true },
+    { "timestamp": "2026-10-10T08:00:00Z", "displacement_mm": 9.58, "strain_ue": 392.0, "vibration_hz": 3.92, "temperature_c": 19.9, "validated": true },
+    { "timestamp": "2026-10-17T08:00:00Z", "displacement_mm": 9.89, "strain_ue": 405.1, "vibration_hz": 3.85, "temperature_c": 19.4, "validated": true },
+    { "timestamp": "2026-10-24T08:00:00Z", "displacement_mm": 10.22, "strain_ue": 418.7, "vibration_hz": 3.79, "temperature_c": 19.0, "validated": false }
+  ]
+}

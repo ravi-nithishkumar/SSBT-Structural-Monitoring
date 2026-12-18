@@ -1,0 +1,97 @@
+{
+  "metadata": {
+    "dataset_name": "Simulated 4-Story RC Frame (New Construction - Workflow A)",
+    "is_simulated": true,
+    "disclaimer": "SIMULATED RESEARCH DATASET - NOT FROM PHYSICAL HARDWARE OR VALIDATED FIELD EXPERIMENT",
+    "structure_id": "STR-NEW-001",
+    "structure_type": "new",
+    "typology": "4-Story Reinforced Concrete Moment Frame",
+    "location": "Simulated Testbed Zone A",
+    "thermal_reference_c": 20.0,
+    "thermal_beta_disp": 0.045,
+    "thermal_beta_strain": 4.2
+  },
+  "construction_stages": [
+    {
+      "stage_order": 1,
+      "stage_key": "foundation",
+      "stage_name": "Foundation Stage",
+      "date": "2026-02-10",
+      "displacement_mm": 0.85,
+      "strain_ue": 38.4,
+      "vibration_hz": 14.2,
+      "temperature_c": 21.5,
+      "fem_displacement_mm": 0.80,
+      "fem_frequency_hz": 14.5,
+      "concrete_maturity_pct": 82.0,
+      "confidence_weight": 0.15,
+      "notes": "Mat foundation curing complete; minimal dead load."
+    },
+    {
+      "stage_order": 2,
+      "stage_key": "column_beam",
+      "stage_name": "Column & Beam Construction",
+      "date": "2026-04-18",
+      "displacement_mm": 2.15,
+      "strain_ue": 112.0,
+      "vibration_hz": 9.8,
+      "temperature_c": 24.0,
+      "fem_displacement_mm": 2.05,
+      "fem_frequency_hz": 10.1,
+      "concrete_maturity_pct": 91.0,
+      "confidence_weight": 0.25,
+      "notes": "Primary vertical and lateral frame erected up to Level 4."
+    },
+    {
+      "stage_order": 3,
+      "stage_key": "slab",
+      "stage_name": "Slab Construction",
+      "date": "2026-06-22",
+      "displacement_mm": 3.92,
+      "strain_ue": 196.5,
+      "vibration_hz": 6.9,
+      "temperature_c": 27.8,
+      "fem_displacement_mm": 3.78,
+      "fem_frequency_hz": 7.1,
+      "concrete_maturity_pct": 96.0,
+      "confidence_weight": 0.30,
+      "notes": "All composite floor slabs poured and post-tensioned."
+    },
+    {
+      "stage_order": 4,
+      "stage_key": "completion",
+      "stage_name": "Structural Completion",
+      "date": "2026-08-30",
+      "displacement_mm": 4.68,
+      "strain_ue": 242.0,
+      "vibration_hz": 5.85,
+      "temperature_c": 25.2,
+      "fem_displacement_mm": 4.55,
+      "fem_frequency_hz": 5.95,
+      "concrete_maturity_pct": 100.0,
+      "confidence_weight": 0.30,
+      "notes": "Facade cladding and MEP superimposed dead load applied."
+    }
+  ],
+  "ssbt_parameters": {
+    "gamma_disp": 1.05,
+    "gamma_strain": 1.04,
+    "delta_disp_commissioning_mm": 0.35,
+    "delta_strain_commissioning_ue": 18.0,
+    "eta_boundary": 0.98
+  },
+  "operational_series": [
+    { "timestamp": "2026-09-05T08:00:00Z", "displacement_mm": 4.92, "strain_ue": 256.2, "vibration_hz": 5.79, "temperature_c": 22.1, "validated": true },
+    { "timestamp": "2026-09-12T08:00:00Z", "displacement_mm": 4.98, "strain_ue": 259.1, "vibration_hz": 5.78, "temperature_c": 23.0, "validated": true },
+    { "timestamp": "2026-09-19T08:00:00Z", "displacement_mm": 5.04, "strain_ue": 261.4, "vibration_hz": 5.76, "temperature_c": 23.8, "validated": true },
+    { "timestamp": "2026-09-26T08:00:00Z", "displacement_mm": 5.01, "strain_ue": 260.0, "vibration_hz": 5.77, "temperature_c": 22.5, "validated": true },
+    { "timestamp": "2026-10-03T08:00:00Z", "displacement_mm": 5.09, "strain_ue": 264.5, "vibration_hz": 5.75, "temperature_c": 21.8, "validated": true },
+    { "timestamp": "2026-10-10T08:00:00Z", "displacement_mm": 5.14, "strain_ue": 266.8, "vibration_hz": 5.73, "temperature_c": 21.0, "validated": true },
+    { "timestamp": "2026-10-17T08:00:00Z", "displacement_mm": 5.18, "strain_ue": 268.1, "vibration_hz": 5.72, "temperature_c": 20.4, "validated": true },
+    { "timestamp": "2026-10-24T08:00:00Z", "displacement_mm": 5.26, "strain_ue": 272.9, "vibration_hz": 5.68, "temperature_c": 19.6, "validated": true },
+    { "timestamp": "2026-10-31T08:00:00Z", "displacement_mm": 5.34, "strain_ue": 276.4, "vibration_hz": 5.65, "temperature_c": 19.2, "validated": true },
+    { "timestamp": "2026-11-07T08:00:00Z", "displacement_mm": 5.42, "strain_ue": 280.1, "vibration_hz": 5.61, "temperature_c": 18.8, "validated": true },
+    { "timestamp": "2026-11-14T08:00:00Z", "displacement_mm": 5.56, "strain_ue": 286.0, "vibration_hz": 5.55, "temperature_c": 18.5, "validated": true },
+    { "timestamp": "2026-11-21T08:00:00Z", "displacement_mm": 5.71, "strain_ue": 292.4, "vibration_hz": 5.48, "temperature_c": 18.0, "validated": false }
+  ]
+}

@@ -1,0 +1,6 @@
+# Vercel Python Serverless runtime dependencies (kept under 250 MB serverless limit).
+# Note: Full TensorFlow/Keras dependencies are in backend/requirements.txt for local/VM servers.
+fastapi>=0.115.0
+pydantic>=2.9.0
+numpy>=1.26.0
+reportlab>=4.2.0

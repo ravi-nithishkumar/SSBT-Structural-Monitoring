@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  Box,
+  BrainCircuit,
+  Building2,
+  GitMerge,
+  HardHat,
+  Home,
+  LayoutDashboard,
+  Menu,
+  Radio,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { LandingPage } from './components/LandingPage';
+import { MethodologyModal } from './components/MethodologyModal';
+import { AIPredictionModule } from './components/modules/AIPredictionModule';
+import { AnalyticsReportsModule } from './components/modules/AnalyticsReportsModule';
+import { ConstructionStageModule } from './components/modules/ConstructionStageModule';
+import { FEMAnalysisModule } from './components/modules/FEMAnalysisModule';
+import { HealthAssessmentModule } from './components/modules/HealthAssessmentModule';
+import { ProjectOverviewModule } from './components/modules/ProjectOverviewModule';
+import { SSBTTransferModule } from './components/modules/SSBTTransferModule';
+import { SelfLearningModule } from './components/modules/SelfLearningModule';
+import { SensorMonitoringModule } from './components/modules/SensorMonitoringModule';
+import { StructuresWorkflowModule } from './components/modules/StructuresWorkflowModule';
+import { ConditionBadge } from './components/ui';
+import { type BackendMode, shmApi } from './services/apiClient';
+import type { Structure, StructureDashboard } from './types/shm';
+
+const NAV_ITEMS = [
+  { id: 'overview', label: '1. Project Overview', icon: LayoutDashboard },
+  { id: 'construction', label: '2. Construction Stage', icon: HardHat },
+  { id: 'ssbt', label: '3. SSBT Baseline Transfer', icon: GitMerge },
+  { id: 'sensors', label: '4. Sensor Monitoring', icon: Radio },
+  { id: 'fem', label: '5. FEM Analysis', icon: Box },
+  { id: 'ai', label: '6. AI Prediction', icon: BrainCircuit },
+  { id: 'self_learning', label: '7. Self-Learning Engine', icon: Sparkles },
+  { id: 'health', label: '8. Health Assessment', icon: ShieldAlert },
+  { id: 'structures', label: '9. New & Existing Structures', icon: Building2 },
+  { id: 'reports', label: '10. Analytics & Reports', icon: BarChart3 },
+];
+
+export default function App() {
+  const [showLanding, setShowLanding] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [structures, setStructures] = useState<Structure[]>([]);
+  const [selectedId, setSelectedId] = useState<string>('STR-NEW-001');
+  const [dashboard, setDashboard] = useState<StructureDashboard | null>(null);
+  const [backendMode, setBackendMode] = useState<BackendMode>('local_simulation_fallback');
+  const [tfAvailable, setTfAvailable] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [docsOpen, setDocsOpen] = useState<boolean>(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+
+  const loadData = useCallback(async (targetId: string) => {
+    setLoading(true);
+    try {
+      const [health, listRes, dashRes] = await Promise.all([
+        shmApi.checkHealth(),
+        shmApi.listStructures(),
+        shmApi.getDashboard(targetId),
+      ]);
+      setBackendMode(health.mode);
+      setTfAvailable(health.tensorflowAvailable);
+      setStructures(listRes.structures);
+      setDashboard(dashRes.dashboard);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData(selectedId);
+  }, [selectedId, loadData]);
+
+  const handleRefresh = async () => {
+    await loadData(selectedId);
+  };
+
+  const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+
+  if (showLanding) {
+    return (
+      <>
+        <LandingPage
+          onLaunchPlatform={(initialModule) => {
+            if (initialModule) setActiveTab(initialModule);
+            setShowLanding(false);
+          }}
+          onOpenDocs={() => setDocsOpen(true)}
+        />
+        <MethodologyModal open={docsOpen} onClose={() => setDocsOpen(false)} />
+      </>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen bg-[#060d1a] text-slate-100">
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-800/90 bg-[#081222] transition-transform lg:static lg:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-cyan-400">
+              <Activity className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs font-bold tracking-wider text-white uppercase">SSBT Smart SHM</div>
+              <div className="font-mono text-[10px] text-cyan-400">Research Prototype v0.9</div>
+            </div>
+          </div>
+          <button onClick={() => setMobileNavOpen(false)} className="text-slate-400 lg:hidden">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Structure Selector */}
+        <div className="border-b border-slate-800 px-4 py-3">
+          <label className="mb-1.5 block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+            Active Monitored Structure
+          </label>
+          <select
+            value={selectedId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-[#060d1a] px-2.5 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none"
+          >
+            {structures.map((s) => (
+              <option key={s.id} value={s.id}>
+                [{s.structure_type === 'new' ? 'NEW' : 'EXT'}] {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* 10 Modules Nav */}
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setMobileNavOpen(false);
+                }}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium transition ${
+                  active
+                    ? 'border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 shadow-sm'
+                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
+                }`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-cyan-400' : 'text-slate-500'}`} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Docs & Mode Indicator */}
+        <div className="space-y-2 border-t border-slate-800 p-4 text-[11px]">
+          <button
+            onClick={() => setShowLanding(true)}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#060d1a] px-3 py-2 font-medium text-slate-200 hover:border-cyan-500/40"
+          >
+            <Home className="h-3.5 w-3.5 text-cyan-400" />
+            Public Home (smartstructure.in)
+          </button>
+          <button
+            onClick={() => setDocsOpen(true)}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 font-medium text-cyan-300 hover:bg-cyan-500/20"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Math Formulation &amp; Docs
+          </button>
+          <div className="rounded-lg border border-slate-800 bg-[#060d1a] px-3 py-2 text-slate-400">
+            <div className="flex items-center justify-between">
+              <span>API Engine:</span>
+              <span
+                className={`font-mono font-semibold ${
+                  backendMode === 'fastapi_sqlite' ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                {backendMode === 'fastapi_sqlite' ? 'FastAPI+SQLite' : 'Local Sandbox'}
+              </span>
+            </div>
+            {backendMode === 'fastapi_sqlite' && (
+              <div className="mt-1 flex items-center justify-between">
+                <span>Keras TF:</span>
+                <span className="font-mono text-cyan-300">{tfAvailable ? 'Active' : 'NumPy Fallback'}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#060d1a]/90 px-5 py-3.5 backdrop-blur">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              className="rounded-lg border border-slate-700 p-1.5 text-slate-300 lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div>
+              <h1 className="text-sm font-bold tracking-wide text-white sm:text-base">
+                SMART STRUCTURE – SELF-LEARNING DEFORMATION PREDICTION SYSTEM (SSBT)
+              </h1>
+              <p className="text-xs text-slate-400">
+                Active Module: <span className="text-cyan-300">{activeNav.label}</span>
+                {dashboard && (
+                  <span className="ml-2 font-mono text-slate-500">
+                    | {dashboard.structure.id} ({dashboard.structure.location})
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {dashboard && <ConditionBadge condition={dashboard.health_summary.condition} />}
+            <button
+              onClick={handleRefresh}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0a1628] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-500/50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 p-5 lg:p-6">
+          {!dashboard ? (
+            <div className="flex h-64 items-center justify-center text-sm text-slate-400">
+              Loading structural monitoring workspace...
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <ProjectOverviewModule dashboard={dashboard} onNavigate={setActiveTab} />
+              )}
+              {activeTab === 'construction' && (
+                <ConstructionStageModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'ssbt' && (
+                <SSBTTransferModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'sensors' && (
+                <SensorMonitoringModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'fem' && (
+                <FEMAnalysisModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'ai' && (
+                <AIPredictionModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'self_learning' && (
+                <SelfLearningModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'health' && (
+                <HealthAssessmentModule dashboard={dashboard} onRefresh={handleRefresh} />
+              )}
+              {activeTab === 'structures' && (
+                <StructuresWorkflowModule
+                  structures={structures}
+                  dashboard={dashboard}
+                  onSelectStructure={setSelectedId}
+                  onRefresh={handleRefresh}
+                />
+              )}
+              {activeTab === 'reports' && (
+                <AnalyticsReportsModule dashboard={dashboard} backendMode={backendMode} />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      <MethodologyModal open={docsOpen} onClose={() => setDocsOpen(false)} />
+    </div>
+  );
+}

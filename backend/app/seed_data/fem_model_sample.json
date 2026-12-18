@@ -1,0 +1,22 @@
+{
+  "disclaimer": "SIMULATED FEM RESULTS - NO EXTERNAL FINITE ELEMENT SOLVER CONNECTED",
+  "structure_id": "STR-NEW-001",
+  "solver_label": "Simulated Elastic Frame Approximation",
+  "youngs_modulus_gpa_nominal": 32.0,
+  "calibrated_e_factor": 0.96,
+  "modal_frequencies_hz": {
+    "mode_1_fem": 5.95,
+    "mode_1_measured": 5.79,
+    "mode_2_fem": 16.40,
+    "mode_2_measured": 15.92,
+    "mode_3_fem": 28.10,
+    "mode_3_measured": 27.35
+  },
+  "members": [
+    { "id": "C1-L1", "type": "Column", "label": "Corner Column L1-A", "nominal_ei": 1.0, "calibrated_ei": 0.97, "fem_disp_mm": 1.12, "measured_disp_mm": 1.15 },
+    { "id": "C2-L1", "type": "Column", "label": "Interior Column L1-B", "nominal_ei": 1.0, "calibrated_ei": 0.96, "fem_disp_mm": 1.05, "measured_disp_mm": 1.09 },
+    { "id": "B1-L2", "type": "Beam", "label": "Primary Girder L2", "nominal_ei": 1.0, "calibrated_ei": 0.95, "fem_disp_mm": 2.48, "measured_disp_mm": 2.61 },
+    { "id": "B2-L3", "type": "Beam", "label": "Primary Girder L3", "nominal_ei": 1.0, "calibrated_ei": 0.93, "fem_disp_mm": 3.74, "measured_disp_mm": 3.98 },
+    { "id": "S1-L4", "type": "Slab", "label": "Roof Slab Midspan L4", "nominal_ei": 1.0, "calibrated_ei": 0.91, "fem_disp_mm": 4.55, "measured_disp_mm": 4.92 }
+  ]
+}
