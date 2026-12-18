@@ -1,38 +1,25 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import jsPDFModule from 'jspdf';
+import autoTableModule from 'jspdf-autotable';
 import type { StructureDashboard } from '../types/shm';
 import type { BackendMode } from './apiClient';
-import { computeSSBTTransferLocal } from './ssbtMath';
+import { computeSSBTTransferLocal } from './ssbtMath.ts';
 
-export async function exportDashboardPdf(
-  dashboard: StructureDashboard,
-  backendMode: BackendMode
-): Promise<void> {
+type JsPDFType = jsPDFModule;
+const JsPDFCtor: typeof jsPDFModule =
+  (jsPDFModule as unknown as { jsPDF?: typeof jsPDFModule; default?: typeof jsPDFModule }).jsPDF ??
+  (jsPDFModule as unknown as { default?: typeof jsPDFModule }).default ??
+  jsPDFModule;
+
+type AutoTableFn = (doc: JsPDFType, options: Record<string, unknown>) => void;
+const autoTable: AutoTableFn =
+  (autoTableModule as unknown as { default?: AutoTableFn }).default ?? (autoTableModule as unknown as AutoTableFn);
+
+export function buildDashboardPdfDoc(dashboard: StructureDashboard): JsPDFType {
   const { structure, baseline, construction_stages, health_summary, ai_runs } = dashboard;
-
-  if (backendMode === 'fastapi_sqlite') {
-    try {
-      const apiBase = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
-      const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`);
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `SSBT_SHM_Report_${structure.id}.pdf`;
-        a.click();
-        URL.revokeObjectURL(url);
-        return;
-      }
-    } catch {
-      // Fallback to client-side jsPDF
-    }
-  }
-
-  const doc = new jsPDF();
+  const doc = new JsPDFCtor();
   doc.setFontSize(14);
   doc.setTextColor(10, 22, 40);
-  doc.text('CONSTRUCTION-TO-OPERATION SMART SHM SYSTEM (SSBT)', 14, 18);
+  doc.text('SMART STRUCTURE – SELF-LEARNING DEFORMATION PREDICTION (SSBT)', 14, 18);
 
   doc.setFontSize(9);
   doc.setTextColor(71, 85, 105);
@@ -171,5 +158,34 @@ export async function exportDashboardPdf(
     });
   }
 
+  return doc;
+}
+
+export async function exportDashboardPdf(
+  dashboard: StructureDashboard,
+  backendMode: BackendMode
+): Promise<void> {
+  const { structure } = dashboard;
+
+  if (backendMode === 'fastapi_sqlite') {
+    try {
+      const apiBase = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+      const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`);
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SSBT_SHM_Report_${structure.id}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+    } catch {
+      // Fallback to client-side jsPDF
+    }
+  }
+
+  const doc = buildDashboardPdfDoc(dashboard);
   doc.save(`SSBT_SHM_Report_${structure.id}.pdf`);
 }
