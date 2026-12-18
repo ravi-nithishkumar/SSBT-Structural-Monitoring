@@ -101,7 +101,7 @@ export async function exportDashboardPdf(
   if (ai_runs.length > 0) {
     autoTable(doc, {
       startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
-      head: [['Model', 'Engine', 'Seq Len', 'Epochs', 'MAE (mm)', 'RMSE (mm)']],
+      head: [['Model', 'Engine', 'Seq Len', 'Epochs', 'MAE (mm)', 'RMSE (mm)', 'R2']],
       body: ai_runs.slice(0, 6).map((r) => [
         r.model_type,
         r.engine_mode,
@@ -109,8 +109,24 @@ export async function exportDashboardPdf(
         String(r.epochs),
         r.mae.toFixed(4),
         r.rmse.toFixed(4),
+        r.r2_score !== undefined ? r.r2_score.toFixed(3) : 'N/A',
       ]),
       headStyles: { fillColor: [14, 116, 144] },
+    });
+  }
+
+  if (dashboard.fem_model) {
+    const f = dashboard.fem_model;
+    autoTable(doc, {
+      startY: (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+      head: [['FEM Calibration Summary', 'Value']],
+      body: [
+        ['Effective Modulus E_eff', `${f.effective_modulus_gpa} GPa (alpha=${f.calibrated_e_factor})`],
+        ['Calibrated Mode 1 vs Measured', `${f.calibrated_mode1_hz} Hz vs ${f.mode1_measured_hz} Hz`],
+        ['Modal Assurance Criterion (MAC)', f.mac_score !== undefined ? `${f.mac_score}` : 'N/A'],
+        ['Mean Nodal Displacement Error', `${f.mean_disp_error_pct}%`],
+      ],
+      headStyles: { fillColor: [10, 22, 40] },
     });
   }
 

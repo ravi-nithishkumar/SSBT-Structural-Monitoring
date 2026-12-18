@@ -104,6 +104,7 @@ export interface FEMModelData {
   modal_frequency_error_pct: number;
   mean_disp_error_pct: number;
   worst_stiffness_degradation_pct: number;
+  mac_score?: number;
   members: FEMMember[];
   is_simulated_fem: boolean;
   updated_at: string;
@@ -112,6 +113,7 @@ export interface FEMModelData {
 export interface AIPredictionPoint {
   step: number;
   timestamp_utc: string;
+  split?: 'train' | 'test';
   actual_mm: number;
   predicted_mm: number;
   error_mm: number;
@@ -128,6 +130,12 @@ export interface AIRunResult {
   epochs: number;
   mae: number;
   rmse: number;
+  mape_pct?: number;
+  r2_score?: number;
+  train_mae?: number;
+  test_mae?: number;
+  test_rmse?: number;
+  loss_history?: Array<{ epoch: number; loss: number }>;
   sample_count: number;
   next_step_forecast_mm?: number;
   predictions: AIPredictionPoint[];
@@ -144,6 +152,13 @@ export interface HealthAlert {
   message: string;
   acknowledged: number | boolean;
   created_at: string;
+}
+
+export interface HealthThresholds {
+  warning_disp_pct: number;
+  critical_disp_pct: number;
+  warning_stiff_pct: number;
+  critical_stiff_pct: number;
 }
 
 export interface HealthSummary {
@@ -183,6 +198,39 @@ export interface SSBTTransferParams {
   delta_disp_commissioning_mm: number;
   delta_strain_commissioning_ue: number;
   eta_boundary: number;
+  fem_penalty_alpha?: number;
+}
+
+export interface SSBTStageBreakdown {
+  stage_order: number;
+  stage_name: string;
+  raw_disp_mm: number;
+  thermal_norm_disp_mm: number;
+  raw_strain_ue: number;
+  thermal_norm_strain_ue: number;
+  maturity_factor: number;
+  fem_disp_error_pct: number;
+  weight_norm: number;
+  stiffness_ratio: number;
+}
+
+export interface SSBTValidationBenchmark {
+  ssbt_baseline_disp_mm: number;
+  oma_only_baseline_disp_mm: number;
+  fem_nominal_baseline_disp_mm: number;
+  commissioning_window_mean_mm: number;
+  ssbt_init_error_mm: number;
+  oma_init_error_mm: number;
+  fem_init_error_mm: number;
+  ssbt_init_error_pct: number;
+  oma_init_error_pct: number;
+  fem_init_error_pct: number;
+  thermal_variance_reduction_pct: number;
+  sensitivity_sweep: Array<{
+    eta_boundary: number;
+    op_disp_mm: number;
+    transfer_confidence: number;
+  }>;
 }
 
 export interface SSBTTransferResult {
@@ -197,14 +245,6 @@ export interface SSBTTransferResult {
   op_stiffness_proxy: number;
   transfer_confidence: number;
   nrmse_fem: number;
-  stage_breakdown: Array<{
-    stage_order: number;
-    stage_name: string;
-    raw_disp_mm: number;
-    thermal_norm_disp_mm: number;
-    raw_strain_ue: number;
-    thermal_norm_strain_ue: number;
-    weight_norm: number;
-    stiffness_ratio: number;
-  }>;
+  stage_breakdown: SSBTStageBreakdown[];
+  validation_benchmark?: SSBTValidationBenchmark;
 }

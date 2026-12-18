@@ -37,17 +37,26 @@ def compute_ssbt_transfer(
         raise ValueError("At least one construction stage record is required for SSBT transfer.")
 
     ordered = sorted(stages, key=lambda s: s["stage_order"])
-    total_weight = sum(float(s.get("confidence_weight", 0.25)) for s in ordered)
-    if total_weight <= 0:
-        total_weight = float(len(ordered))
+    alpha_fem = float(params.get("fem_penalty_alpha", 1.5))
+
+    eff_weights: List[float] = []
+    for s in ordered:
+        base_w = max(float(s.get("confidence_weight", 0.25)), 0.01)
+        maturity = min(100.0, max(0.0, float(s.get("concrete_maturity_pct", 100.0))))
+        maturity_factor = 0.65 + 0.35 * (maturity / 100.0)
+        fem_d = max(float(s["fem_displacement_mm"]), 1e-6)
+        rel_err = abs(float(s["displacement_mm"]) - fem_d) / fem_d
+        eff_weights.append(base_w * maturity_factor * math.exp(-alpha_fem * min(rel_err, 1.0)))
+
+    total_weight = sum(eff_weights) or float(len(ordered))
 
     weighted_disp = 0.0
     weighted_strain = 0.0
     sq_fem_errors: List[float] = []
     stage_breakdown: List[Dict[str, Any]] = []
 
-    for s in ordered:
-        w = float(s.get("confidence_weight", 0.25)) / total_weight
+    for idx, s in enumerate(ordered):
+        w = eff_weights[idx] / total_weight
         norm = normalize_thermal(
             float(s["displacement_mm"]),
             float(s["strain_ue"]),
@@ -59,7 +68,10 @@ def compute_ssbt_transfer(
         weighted_disp += w * norm["disp_norm_mm"]
         weighted_strain += w * norm["strain_norm_ue"]
         fem_d = max(float(s["fem_displacement_mm"]), 1e-6)
-        sq_fem_errors.append(((float(s["displacement_mm"]) - fem_d) / fem_d) ** 2)
+        rel_err = (float(s["displacement_mm"]) - fem_d) / fem_d
+        sq_fem_errors.append(rel_err ** 2)
+        maturity = min(100.0, max(0.0, float(s.get("concrete_maturity_pct", 100.0))))
+        maturity_factor = 0.65 + 0.35 * (maturity / 100.0)
         stage_breakdown.append(
             {
                 "stage_order": s["stage_order"],
@@ -68,6 +80,8 @@ def compute_ssbt_transfer(
                 "thermal_norm_disp_mm": norm["disp_norm_mm"],
                 "raw_strain_ue": float(s["strain_ue"]),
                 "thermal_norm_strain_ue": norm["strain_norm_ue"],
+                "maturity_factor": round(maturity_factor, 3),
+                "fem_disp_error_pct": round(abs(rel_err) * 100.0, 2),
                 "weight_norm": round(w, 4),
                 "stiffness_ratio": round((float(s["vibration_hz"]) / max(float(s["fem_frequency_hz"]), 1e-6)) ** 2, 4),
             }
