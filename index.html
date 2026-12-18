@@ -1,242 +1,31 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="SSBT Digital Twin — Online Learning Structural Health Monitoring, TimeSeriesSplit CV, 5/10/15-step Forecast Validation, Benchmark Dataset Comparison, Fault Handling & Validation Report.">
-  <title>SSBT Digital Twin | Validated Structural Monitoring</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
-</head>
-<body>
-  <div class="shm-shell">
-    <header class="shm-hero">
-      <div class="hero-top">
-        <div>
-          <span class="section-kicker">1. SSBT DIGITAL TWIN // ONLINE LEARNING &amp; VALIDATED SHM</span>
-          <h1>Smart Structure &mdash; Self-Learning Deformation Prediction System</h1>
-          <p id="learning-mode-sub" class="hero-sub">Genuine Online SGD Weight Updates &amp; Documented Batch Retraining with Time-Series CV</p>
-        </div>
-        <div class="hero-right">
-          <span id="global-status-badge" class="status-pill nominal">SYSTEM STATUS: NOMINAL</span>
-          <a href="https://github.com/ravi-nithishkumar/SSBT-Structural-Monitoring" target="_blank" rel="noopener noreferrer" class="repo-link-btn">Python / Streamlit Code</a>
-        </div>
-      </div>
-
-      <div class="kpi-row-5">
-        <div class="kpi-card"><span>Structural Health Index</span><strong id="kpi-health">-- / 100</strong></div>
-        <div class="kpi-card"><span>Current Deflection</span><strong id="kpi-disp">-- mm</strong></div>
-        <div class="kpi-card"><span>Time-Series CV R&sup2;</span><strong id="kpi-r2">--</strong></div>
-        <div class="kpi-card"><span>Cleaned Samples</span><strong id="kpi-samples">--</strong></div>
-        <div class="kpi-card"><span>Estimated RUL</span><strong id="kpi-rul">-- steps</strong></div>
-      </div>
-    </header>
-
-    <main class="shm-layout">
-      <aside class="control-sidebar" aria-label="Simulation and validation controls">
-        <h2>&#127899; Twin &amp; ML Controls</h2>
-
-        <div class="control-group">
-          <label for="structure-select">Active Structure Twin</label>
-          <select id="structure-select">
-            <option value="Bridge" selected>3D Bridge Truss Span (100 m)</option>
-            <option value="Building">3D 6-Story Frame Building (24 m)</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="model-select">Learning Paradigm &amp; Model</label>
-          <select id="model-select">
-            <option value="Online SGD" selected>Online SGD (Incremental Updates)</option>
-            <option value="Random Forest">Random Forest (Batch Retraining)</option>
-            <option value="Gradient Boosted Trees">Boosted Trees (Batch Retraining)</option>
-          </select>
-        </div>
-
-        <div class="preset-row">
-          <button type="button" id="preset-nominal" class="btn-sec">Nominal Preset</button>
-          <button type="button" id="preset-damage" class="btn-warn">Damage Preset</button>
-        </div>
-
-        <div class="slider-block">
-          <div class="slider-label"><span>Crack Development</span><strong id="val-crack">10%</strong></div>
-          <input type="range" id="ctrl-crack" min="0" max="85" step="1" value="10">
-        </div>
-        <div class="slider-block">
-          <div class="slider-label"><span>Effective Stiffness</span><strong id="val-stiffness">90%</strong></div>
-          <input type="range" id="ctrl-stiffness" min="30" max="100" step="1" value="90">
-        </div>
-        <div class="slider-block">
-          <div class="slider-label"><span>Applied Load</span><strong id="val-load">430,000 N</strong></div>
-          <input type="range" id="ctrl-load" min="120" max="850" step="10" value="430">
-        </div>
-        <div class="slider-block">
-          <div class="slider-label"><span>Abnormal Vibration</span><strong id="val-vib">1.00x</strong></div>
-          <input type="range" id="ctrl-vib" min="0.7" max="2.5" step="0.05" value="1.0">
-        </div>
-        <div class="slider-block">
-          <div class="slider-label"><span>Degradation Rate</span><strong id="val-deg">0.004</strong></div>
-          <input type="range" id="ctrl-deg" min="0" max="0.03" step="0.001" value="0.004">
-        </div>
-        <div class="slider-block">
-          <div class="slider-label"><span>Ambient Temp (&deg;C)</span><strong id="val-temp">25.0 &deg;C</strong></div>
-          <input type="range" id="ctrl-temp" min="-10" max="50" step="0.5" value="25">
-        </div>
-        <button type="button" id="calibrate-btn" class="btn-sec">Recalibrate Commissioning Baseline</button>
-
-        <hr class="divider">
-        <h3>&#128260; Stream, Fault &amp; Demo Lab</h3>
-        <button type="button" id="run-demo-btn" class="btn-primary">&#9654; Run Live Demo (Damage + Retrain + Validate)</button>
-        <button type="button" id="ingest-10-btn" class="btn-sec">Ingest +10 Steps (Online/Batch)</button>
-        <button type="button" id="inject-fault-btn" class="btn-warn">Inject Sensor Faults (NaN/Flatline/Spike)</button>
-        <button type="button" id="auto-stream-btn" class="btn-sec">Start Live Telemetry Stream</button>
-        <button type="button" id="reset-btn" class="btn-ghost">Reset Baseline History</button>
-
-        <hr class="divider">
-        <h3>&#128194; Experimental CSV Upload</h3>
-        <input type="file" id="csv-upload" accept=".csv" aria-label="Upload structural CSV">
-        <small id="csv-status" class="sidebar-note">Accepts columns: load_kn, stiffness_ratio, microstrain, vibration_mms, crack_severity, prev_displacement_mm, displacement_mm</small>
-      </aside>
-
-      <div class="dashboard-content">
-        <div id="demo-status-banner" class="fault-banner clean" hidden></div>
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>2. Interactive 3D Bridge Digital Twin</h2>
-            <span id="twin-meta-caption" class="meta-chip">--</span>
-          </div>
-          <div class="grid-3d">
-            <div id="plot-3d" class="plot-box plot-3d"></div>
-            <div id="plot-gauge" class="plot-box plot-gauge"></div>
-          </div>
-        </section>
-
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>3. Live Sensor Monitoring, Fault Detection &amp; Imputation</h2>
-            <span id="fault-badge" class="meta-chip">ALL CHANNELS CLEAN</span>
-          </div>
-          <div id="sensor-cards-grid" class="kpi-row-4"></div>
-          <div id="fault-audit-banner" class="fault-banner clean">Sensor Fault Handler: ALL CHANNELS CLEAN (0 NaNs, 0 flatlines, 0 spikes).</div>
-          <div class="grid-2-uneven">
-            <div id="plot-waveform" class="plot-box plot-sm"></div>
-            <div id="plot-fft" class="plot-box plot-sm"></div>
-          </div>
-        </section>
-
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>4. Online / Batch Learning &amp; 5. Multi-Step Forecast Accuracy (+5 / +10 / +15)</h2>
-            <span id="retrain-meta" class="meta-chip">--</span>
-          </div>
-          <div class="kpi-row-4">
-            <div class="kpi-card"><span>Active Learning Engine</span><strong id="ai-model-label">--</strong></div>
-            <div class="kpi-card"><span>+5 Steps Forecast</span><strong id="pred-5">-- mm</strong></div>
-            <div class="kpi-card"><span>+10 Steps Forecast</span><strong id="pred-10">-- mm</strong></div>
-            <div class="kpi-card"><span>+15 Steps Forecast</span><strong id="pred-15">-- mm</strong></div>
-          </div>
-          <div class="grid-2-uneven">
-            <div id="plot-forecast" class="plot-box plot-md"></div>
-            <div class="backtest-col">
-              <strong class="sub-label">Rolling Walk-Forward Forecast Backtest (5 / 10 / 15 Steps)</strong>
-              <table class="history-table">
-                <thead><tr><th>Horizon</th><th>Anchors</th><th>MAE</th><th>RMSE</th><th>MAPE</th></tr></thead>
-                <tbody id="horizon-tbody"></tbody>
-              </table>
-              <div id="plot-horizon-err" class="plot-box plot-xs"></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>6. Structural Heatmap &amp; 7. Published Benchmark Comparison</h2>
-            <select id="benchmark-select" aria-label="Select benchmark profile">
-              <option value="Z24">Z24 Bridge Progressive Damage Profile (Calibrated Ref.)</option>
-              <option value="I40">I-40 Rio Grande Girder Modal Damage Profile (Calibrated Ref.)</option>
-            </select>
-          </div>
-          <small id="benchmark-desc" class="bench-desc"></small>
-          <div class="kpi-row-4">
-            <div class="kpi-card"><span>Independent Test Samples</span><strong id="ind-samples">--</strong></div>
-            <div class="kpi-card"><span>Zero-Shot Ind. MAE</span><strong id="ind-mae">--</strong></div>
-            <div class="kpi-card"><span>Zero-Shot Ind. RMSE</span><strong id="ind-rmse">--</strong></div>
-            <div class="kpi-card"><span>Zero-Shot Ind. R&sup2;</span><strong id="ind-r2">--</strong></div>
-          </div>
-          <div class="grid-2-equal">
-            <div id="plot-avp" class="plot-box plot-md"></div>
-            <div id="plot-heatmap" class="plot-box plot-md"></div>
-          </div>
-          <div class="kpi-row-4">
-            <div class="kpi-card"><span>Commissioning Compliance</span><strong id="comm-comp">--</strong></div>
-            <div class="kpi-card"><span>Load-Norm. Deviation</span><strong id="norm-dev">--</strong></div>
-            <div class="kpi-card"><span>Thermal Offset (25&deg;C Ref)</span><strong id="thermal-off">--</strong></div>
-            <div class="kpi-card"><span>Fault vs. Defect Diagnosis</span><strong id="diag-label">--</strong></div>
-          </div>
-          <div id="diag-banner" class="fault-banner clean">--</div>
-        </section>
-
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>8. Time-Series Cross-Validation, Transfer Learning &amp; FEM Convergence</h2>
-          </div>
-          <div id="warning-box" class="warning-box nominal">
-            <strong id="warning-title">Status: NOMINAL</strong>
-            <ul id="warning-list"></ul>
-          </div>
-          <div class="kpi-row-4">
-            <div class="kpi-card"><span>Holdout MAE</span><strong id="perf-mae">--</strong></div>
-            <div class="kpi-card"><span>Holdout RMSE</span><strong id="perf-rmse">--</strong></div>
-            <div class="kpi-card"><span>CV Mean &plusmn; Std MAE</span><strong id="cv-mae">--</strong></div>
-            <div class="kpi-card"><span>CV Mean R&sup2;</span><strong id="cv-r2">--</strong></div>
-          </div>
-          <div class="grid-2-equal">
-            <div>
-              <table class="history-table">
-                <thead><tr><th>CV Fold</th><th>Train Size</th><th>Val Size</th><th>MAE</th><th>RMSE</th><th>R&sup2;</th></tr></thead>
-                <tbody id="cv-tbody"></tbody>
-              </table>
-            </div>
-            <div id="plot-importance" class="plot-box plot-sm"></div>
-          </div>
-          <div class="grid-2-equal">
-            <div>
-              <strong class="sub-label">With Transfer vs. Without Transfer Comparison</strong>
-              <table class="history-table">
-                <thead><tr><th>Method</th><th>Adapt</th><th>Test MAE</th><th>Test RMSE</th><th>Test R&sup2;</th></tr></thead>
-                <tbody id="transfer-tbody"></tbody>
-              </table>
-            </div>
-            <div>
-              <strong class="sub-label">FEM Mesh Convergence Validation (Euler-Bernoulli Elements)</strong>
-              <table class="history-table">
-                <thead><tr><th>Elements</th><th>DOF</th><th>FEM (mm)</th><th>Exact (mm)</th><th>Error %</th></tr></thead>
-                <tbody id="fem-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel-card">
-          <div class="panel-head">
-            <h2>9. Engineering Validation Report &amp; 10. Cleaned Telemetry Ledger</h2>
-            <div class="export-row">
-              <button type="button" id="download-md-btn" class="btn-primary">Download Validation Report (.md)</button>
-              <button type="button" id="download-csv-btn" class="btn-sec">Download Cleaned CSV</button>
-            </div>
-          </div>
-          <pre id="validation-report-preview" class="report-pre"></pre>
-          <div class="table-scroll">
-            <table class="history-table">
-              <thead><tr><th>Step</th><th>Load (kN)</th><th>Stiffness</th><th>Crack</th><th>Strain</th><th>Vib</th><th>Actual (mm)</th><th>Predicted (mm)</th><th>Health</th></tr></thead>
-              <tbody id="history-tbody"></tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-    </main>
-  </div>
-
-  <script src="app.js"></script>
-</body>
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Smart Structure – Self-Learning Deformation Prediction System (SSBT)</title>
+    <meta
+      name="description"
+      content="Construction-to-Operation Smart Structural Health Monitoring System using Stage-to-Service Baseline Transfer (SSBT), FEM Calibration, and Self-Learning LSTM/GRU Deformation Prediction."
+    />
+    <link rel="canonical" href="https://www.smartstructure.in/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.smartstructure.in/" />
+    <meta property="og:title" content="Smart Structure – Self-Learning Deformation Prediction System (SSBT)" />
+    <meta
+      property="og:description"
+      content="Research-grade Smart SHM Platform integrating construction-stage data, SSBT baseline transfer, FEM analysis, and validation-gated AI deformation forecasting."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-CJRrzJSY.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-X4_oaNTT.css">
+  </head>
+  <body class="bg-[#060d1a] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+    <div id="root"></div>
+  </body>
 </html>
