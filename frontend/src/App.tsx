@@ -37,7 +37,13 @@ import { SensorMonitoringModule } from './components/modules/SensorMonitoringMod
 import { StructuresWorkflowModule } from './components/modules/StructuresWorkflowModule';
 import { ConditionBadge } from './components/ui';
 import { type BackendMode, setAuthTokenProvider, shmApi } from './services/apiClient';
-import { getAccessToken, getCurrentSession, signOutUser, subscribeAuthChanges } from './services/authService';
+import {
+  getAccessToken,
+  getCurrentSession,
+  getUserProfile,
+  signOutUser,
+  subscribeAuthChanges,
+} from './services/authService';
 import type { Structure, StructureDashboard } from './types/shm';
 
 const NAV_ITEMS = [
@@ -57,6 +63,7 @@ const NAV_ITEMS = [
 export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [session, setSession] = useState<Session | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(false);
   const [showLanding, setShowLanding] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [structures, setStructures] = useState<Structure[]>([]);
@@ -78,10 +85,14 @@ export default function App() {
       setAuthReady(true);
     });
 
-    const unsubscribe = subscribeAuthChanges((_event, nextSession) => {
+    const unsubscribe = subscribeAuthChanges((event, nextSession) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+      }
       setSession(nextSession);
       if (!nextSession) {
+        setPasswordRecovery(false);
         setStructures([]);
         setDashboard(null);
         setShowLanding(false);
@@ -145,17 +156,26 @@ export default function App() {
     );
   }
 
-  if (!session) {
+  if (!session || passwordRecovery) {
     return (
       <LoginPage
+        initialMode={passwordRecovery ? 'recovery' : 'signin'}
         onAuthenticated={async () => {
           const next = await getCurrentSession();
+          setPasswordRecovery(false);
           setSession(next);
           setShowLanding(false);
         }}
       />
     );
   }
+
+  const userProfile = getUserProfile(session.user);
+  const userInitials = userProfile.fullName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'U';
 
   if (showLanding) {
     return (
@@ -261,9 +281,26 @@ export default function App() {
             Math Formulation &amp; Docs
           </button>
           <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 px-3 py-2 text-slate-300">
-            <div className="flex items-center gap-1.5 font-medium text-emerald-300">
-              <UserCheck className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{session.user.email || 'Authenticated User'}</span>
+            <div className="flex items-center gap-2.5">
+              {userProfile.avatarUrl ? (
+                <img
+                  src={userProfile.avatarUrl}
+                  alt={userProfile.fullName}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 shrink-0 rounded-full border border-emerald-500/40 object-cover"
+                />
+              ) : (
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-500/40 bg-emerald-500/15 text-[11px] font-bold text-emerald-300">
+                  {userInitials}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1 truncate font-semibold text-white">
+                  <UserCheck className="h-3 w-3 shrink-0 text-emerald-400" />
+                  <span className="truncate">{userProfile.fullName}</span>
+                </div>
+                <div className="truncate text-[10px] text-slate-400">{userProfile.email}</div>
+              </div>
             </div>
           </div>
           <button

@@ -2,17 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getCurrentSession, isAuthConfigured, signInWithPassword } from '../services/authService.ts';
+import {
+  getCurrentSession,
+  getUserProfile,
+  isAuthConfigured,
+  requestPasswordReset,
+  signInWithOAuthProvider,
+  signInWithPassword,
+  signUpWithPassword,
+} from '../services/authService.ts';
 import { getAuthHeaders, setAuthTokenProvider } from '../services/apiClient.ts';
 
-test('authService fails closed when Supabase environment variables are not configured', async () => {
+test('authService fails closed across email, signup, reset, and all 4 OAuth providers when unconfigured', async () => {
   assert.equal(isAuthConfigured(), false);
-  const session = await getCurrentSession();
-  assert.equal(session, null);
+  assert.equal(await getCurrentSession(), null);
 
   const loginRes = await signInWithPassword('test@example.com', 'not-a-real-password');
   assert.equal(loginRes.session, null);
-  assert.ok(loginRes.error && loginRes.error.toLowerCase().includes('not configured'));
+  assert.ok(loginRes.error?.toLowerCase().includes('not configured'));
+
+  const signUpRes = await signUpWithPassword('test@example.com', 'StrongPass123!', 'Test User');
+  assert.equal(signUpRes.session, null);
+  assert.ok(signUpRes.error?.toLowerCase().includes('not configured'));
+
+  const resetRes = await requestPasswordReset('test@example.com');
+  assert.ok(resetRes.error?.toLowerCase().includes('not configured'));
+
+  for (const provider of ['google', 'github', 'azure', 'apple'] as const) {
+    const oauthRes = await signInWithOAuthProvider(provider);
+    assert.ok(oauthRes.error?.toLowerCase().includes('not configured'));
+  }
+});
+
+test('getUserProfile extracts name, email, and avatar across OAuth provider metadata', () => {
+  const googleProfile = getUserProfile({
+    id: 'u1',
+    email: 'alice@example.com',
+    app_metadata: { provider: 'google' },
+    user_metadata: { full_name: 'Alice Engineer', picture: 'https://example.com/alice.png' },
+    aud: 'authenticated',
+    created_at: '2026-01-01T00:00:00Z',
+  });
+  assert.equal(googleProfile.fullName, 'Alice Engineer');
+  assert.equal(googleProfile.email, 'alice@example.com');
+  assert.equal(googleProfile.avatarUrl, 'https://example.com/alice.png');
+  assert.equal(googleProfile.provider, 'google');
 });
 
 test('apiClient attaches Authorization Bearer header from authTokenProvider', async () => {
@@ -25,25 +59,33 @@ test('apiClient attaches Authorization Bearer header from authTokenProvider', as
   assert.equal(emptyHeaders.Authorization, undefined);
 });
 
-test('LoginPage and App enforce auth gating, show/hide password, sign out, and contain no hardcoded credentials', () => {
+test('LoginPage includes all OAuth providers, email flows, legal links, and backend JWT enforcement', () => {
   const loginSrc = fs.readFileSync(path.resolve('src/components/LoginPage.tsx'), 'utf-8');
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
   const backendAuthSrc = fs.readFileSync(path.resolve('../backend/app/auth.py'), 'utf-8');
   const backendMainSrc = fs.readFileSync(path.resolve('../backend/app/main.py'), 'utf-8');
 
-  // LoginPage requirements
-  assert.ok(loginSrc.includes('SSBT Smart Structural Monitoring'));
-  assert.ok(loginSrc.includes('showPassword'));
+  // Required headings & options
+  assert.ok(loginSrc.includes('Welcome to SSBT'));
+  assert.ok(loginSrc.includes('Sign in to access the Structural Health Monitoring Dashboard.'));
+  assert.ok(loginSrc.includes('Continue with Google'));
+  assert.ok(loginSrc.includes('Continue with GitHub'));
+  assert.ok(loginSrc.includes('Continue with Microsoft'));
+  assert.ok(loginSrc.includes('Continue with Apple'));
+  assert.ok(loginSrc.includes('Continue with Email and Password'));
+  assert.ok(loginSrc.includes('Forgot password?'));
+  assert.ok(loginSrc.includes('Create Account / Sign Up'));
+  assert.ok(loginSrc.includes('Terms of Service'));
+  assert.ok(loginSrc.includes('Privacy Policy'));
   assert.ok(loginSrc.includes('Hide password'));
   assert.ok(loginSrc.includes('Show password'));
-  assert.ok(loginSrc.includes('Sign In'));
-  assert.ok(loginSrc.includes('VITE_SUPABASE_URL'));
-  assert.ok(loginSrc.includes('VITE_SUPABASE_ANON_KEY'));
 
-  // App gating & sign out
-  assert.ok(appSrc.includes('if (!session)'));
-  assert.ok(appSrc.includes('<LoginPage'));
-  assert.ok(appSrc.includes('handleSignOut'));
+  // App gating, profile display, recovery & sign out
+  assert.ok(appSrc.includes('if (!session || passwordRecovery)'));
+  assert.ok(appSrc.includes('getUserProfile'));
+  assert.ok(appSrc.includes('userProfile.avatarUrl'));
+  assert.ok(appSrc.includes('userProfile.fullName'));
+  assert.ok(appSrc.includes('userProfile.email'));
   assert.ok(appSrc.includes('Sign Out'));
 
   // Backend JWT protection
