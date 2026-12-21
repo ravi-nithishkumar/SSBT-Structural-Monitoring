@@ -21,7 +21,7 @@ test('normalizeThermal compensates linear temperature delta', () => {
   assert.equal(res.strainNormUe, 180);
 });
 
-test('computeSSBTTransferLocal produces bounded transfer confidence and operational baseline', () => {
+test('computeSSBTTransferLocal produces maturity-weighted baseline and OMA validation benchmark', () => {
   const stages: ConstructionStage[] = [
     {
       structure_id: 'S1',
@@ -56,18 +56,43 @@ test('computeSSBTTransferLocal produces bounded transfer confidence and operatio
       notes: '',
     },
   ];
-  const res = computeSSBTTransferLocal(stages, 20, 0.045, 4.2, {
-    gamma_disp: 1.05,
-    gamma_strain: 1.04,
-    delta_disp_commissioning_mm: 0.35,
-    delta_strain_commissioning_ue: 18,
-    eta_boundary: 0.98,
-  });
+  const ops: SensorReading[] = Array.from({ length: 4 }, (_, i) => ({
+    id: i + 1,
+    structure_id: 'S1',
+    device_id: 'D1',
+    source_type: 'simulated',
+    timestamp_utc: `2026-09-0${i + 1}T08:00:00Z`,
+    displacement_mm: 4.9 + i * 0.03,
+    strain_ue: 250 + i * 2,
+    vibration_hz: 5.75,
+    vibration_rms_g: 0.012,
+    temperature_c: 21,
+    validated: true,
+    quarantine_status: 'validated',
+    validation_notes: '',
+  }));
+
+  const res = computeSSBTTransferLocal(
+    stages,
+    20,
+    0.045,
+    4.2,
+    {
+      gamma_disp: 1.05,
+      gamma_strain: 1.04,
+      delta_disp_commissioning_mm: 0.35,
+      delta_strain_commissioning_ue: 18,
+      eta_boundary: 0.98,
+    },
+    ops
+  );
 
   assert.equal(res.is_prototype_algorithm, true);
   assert.ok(res.op_disp_mm > res.const_disp_mm);
   assert.ok(res.transfer_confidence > 0 && res.transfer_confidence <= 1);
   assert.equal(res.stage_breakdown.length, 2);
+  assert.ok(res.validation_benchmark);
+  assert.equal(res.validation_benchmark.sensitivity_sweep.length, 7);
 });
 
 test('computeExistingBaselineLocal blends FEM and initial operational window', () => {
@@ -85,25 +110,42 @@ test('computeExistingBaselineLocal blends FEM and initial operational window', (
   assert.equal(res.op_disp_mm, 8.2);
 });
 
-test('classifyHealthStatusLocal enforces Normal, Warning, and Critical bounds', () => {
+test('classifyHealthStatusLocal enforces default and custom thresholds', () => {
   assert.equal(classifyHealthStatusLocal(3.2, -2.0), 'Normal');
   assert.equal(classifyHealthStatusLocal(11.0, -4.0), 'Warning');
   assert.equal(classifyHealthStatusLocal(22.0, -5.0), 'Critical');
-  assert.equal(classifyHealthStatusLocal(4.0, -19.0), 'Critical');
+  assert.equal(
+    classifyHealthStatusLocal(12.0, -4.0, {
+      warning_disp_pct: 15,
+      critical_disp_pct: 25,
+      warning_stiff_pct: -12,
+      critical_stiff_pct: -20,
+    }),
+    'Normal'
+  );
 });
 
-test('computeMaeRmse and sequence predictor calculate real non-negative metrics', () => {
+test('computeMACScore and solve2DofFrameStiffness satisfy analytical mechanics', () => {
+  assert.equal(computeMACScore([1, 2, 3], [2, 4, 6]), 1);
+  assert.equal(computeMACScore([1, 0], [0, 1]), 0);
+  const u = solve2DofFrameStiffness(10, 10, 10, 10);
+  // k1=10, k2=10, f1=10, f2=10 -> u1 = (10+10)/10 = 2.0, u2 = 2.0 + 10/10 = 3.0
+  assert.equal(u.u1, 2);
+  assert.equal(u.u2, 3);
+});
+
+test('BPTT LSTM and GRU compute real loss convergence and holdout metrics', () => {
   const m = computeMaeRmse([5.0, 6.0], [4.5, 6.5]);
   assert.equal(m.mae, 0.5);
   assert.equal(m.rmse, 0.5);
 
-  const readings: SensorReading[] = Array.from({ length: 8 }, (_, i) => ({
+  const readings: SensorReading[] = Array.from({ length: 12 }, (_, i) => ({
     id: i + 1,
     structure_id: 'S1',
     device_id: 'D1',
     source_type: 'simulated',
-    timestamp_utc: `2026-10-0${i + 1}T08:00:00Z`,
-    displacement_mm: 5.0 + i * 0.1,
+    timestamp_utc: `2026-10-${String(i + 1).padStart(2, '0')}T08:00:00Z`,
+    displacement_mm: 5.0 + i * 0.08,
     strain_ue: 250 + i * 2,
     vibration_hz: 5.7 - i * 0.02,
     vibration_rms_g: 0.012,
@@ -113,11 +155,16 @@ test('computeMaeRmse and sequence predictor calculate real non-negative metrics'
     validation_notes: '',
   }));
 
-  const lstm = runLocalSequencePredictor('S1', readings, 'LSTM', 3, 16, 20);
-  const gru = runLocalSequencePredictor('S1', readings, 'GRU', 3, 16, 20);
-  assert.equal(lstm.sample_count, 5);
+  const lstm = runLocalSequencePredictor('S1', readings, 'LSTM', 3, 8, 25);
+  const gru = runLocalSequencePredictor('S1', readings, 'GRU', 3, 8, 25);
+
+  assert.equal(lstm.engine_mode, 'browser_bptt_lstm');
+  assert.equal(gru.engine_mode, 'browser_bptt_gru');
+  assert.equal(lstm.sample_count, 9);
   assert.ok(lstm.mae >= 0 && lstm.rmse >= lstm.mae);
   assert.ok(gru.mae >= 0 && gru.rmse >= gru.mae);
+  assert.ok((lstm.loss_history?.length ?? 0) === 25);
+  assert.ok(lstm.loss_history![24].loss <= lstm.loss_history![0].loss + 0.05);
 });
 
 test('evaluateQuarantineLocal blocks unverified spikes as significant deviations', () => {

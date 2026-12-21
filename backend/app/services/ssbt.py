@@ -38,25 +38,10 @@ def compute_ssbt_transfer(
 
     ordered = sorted(stages, key=lambda s: s["stage_order"])
     alpha_fem = float(params.get("fem_penalty_alpha", 1.5))
+    final_fem_disp = max(float(ordered[-1]["fem_displacement_mm"]), 1e-6)
 
-    eff_weights: List[float] = []
+    pre = []
     for s in ordered:
-        base_w = max(float(s.get("confidence_weight", 0.25)), 0.01)
-        maturity = min(100.0, max(0.0, float(s.get("concrete_maturity_pct", 100.0))))
-        maturity_factor = 0.65 + 0.35 * (maturity / 100.0)
-        fem_d = max(float(s["fem_displacement_mm"]), 1e-6)
-        rel_err = abs(float(s["displacement_mm"]) - fem_d) / fem_d
-        eff_weights.append(base_w * maturity_factor * math.exp(-alpha_fem * min(rel_err, 1.0)))
-
-    total_weight = sum(eff_weights) or float(len(ordered))
-
-    weighted_disp = 0.0
-    weighted_strain = 0.0
-    sq_fem_errors: List[float] = []
-    stage_breakdown: List[Dict[str, Any]] = []
-
-    for idx, s in enumerate(ordered):
-        w = eff_weights[idx] / total_weight
         norm = normalize_thermal(
             float(s["displacement_mm"]),
             float(s["strain_ue"]),
@@ -65,13 +50,27 @@ def compute_ssbt_transfer(
             beta_disp,
             beta_strain,
         )
-        weighted_disp += w * norm["disp_norm_mm"]
-        weighted_strain += w * norm["strain_norm_ue"]
-        fem_d = max(float(s["fem_displacement_mm"]), 1e-6)
-        rel_err = (float(s["displacement_mm"]) - fem_d) / fem_d
-        sq_fem_errors.append(rel_err ** 2)
+        base_w = max(float(s.get("confidence_weight", 0.25)), 0.01)
         maturity = min(100.0, max(0.0, float(s.get("concrete_maturity_pct", 100.0))))
         maturity_factor = 0.65 + 0.35 * (maturity / 100.0)
+        fem_d = max(float(s["fem_displacement_mm"]), 1e-6)
+        rel_err = (norm["disp_norm_mm"] - fem_d) / fem_d
+        eff_w = base_w * maturity_factor * math.exp(-alpha_fem * min(abs(rel_err), 1.0))
+        proj_disp = norm["disp_norm_mm"] * (final_fem_disp / fem_d)
+        pre.append((s, norm, maturity_factor, rel_err, eff_w, proj_disp))
+
+    total_weight = sum(p[4] for p in pre) or float(len(ordered))
+
+    weighted_disp = 0.0
+    weighted_strain = 0.0
+    sq_fem_errors: List[float] = []
+    stage_breakdown: List[Dict[str, Any]] = []
+
+    for s, norm, maturity_factor, rel_err, eff_w, proj_disp in pre:
+        w = eff_w / total_weight
+        weighted_disp += w * proj_disp
+        weighted_strain += w * norm["strain_norm_ue"]
+        sq_fem_errors.append(rel_err ** 2)
         stage_breakdown.append(
             {
                 "stage_order": s["stage_order"],
@@ -86,6 +85,9 @@ def compute_ssbt_transfer(
                 "stiffness_ratio": round((float(s["vibration_hz"]) / max(float(s["fem_frequency_hz"]), 1e-6)) ** 2, 4),
             }
         )
+
+    final_norm_strain = pre[-1][1]["strain_norm_ue"]
+    weighted_strain = 0.75 * final_norm_strain + 0.25 * weighted_strain
 
     final_stage = ordered[-1]
     k_comp = (float(final_stage["vibration_hz"]) / max(float(final_stage["fem_frequency_hz"]), 1e-6)) ** 2

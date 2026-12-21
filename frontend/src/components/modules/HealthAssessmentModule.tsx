@@ -1,5 +1,5 @@
-import React from 'react';
-import { Bell, CheckCircle2, ShieldAlert } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Bell, CheckCircle2, ShieldAlert, Sliders } from 'lucide-react';
 import {
   CartesianGrid,
   Legend,
@@ -12,7 +12,8 @@ import {
   YAxis,
 } from 'recharts';
 import { shmApi } from '../../services/apiClient';
-import type { StructureDashboard } from '../../types/shm';
+import { DEFAULT_HEALTH_THRESHOLDS, classifyHealthStatusLocal } from '../../services/ssbtMath';
+import type { HealthThresholds, StructureDashboard } from '../../types/shm';
 import { ConditionBadge, MetricTile, SafetyDisclaimerBanner, SectionCard } from '../ui';
 
 export const HealthAssessmentModule: React.FC<{
@@ -20,6 +21,13 @@ export const HealthAssessmentModule: React.FC<{
   onRefresh: () => Promise<void>;
 }> = ({ dashboard, onRefresh }) => {
   const { health_summary, deviations, alerts, structure } = dashboard;
+  const [thresholds, setThresholds] = useState<HealthThresholds>(DEFAULT_HEALTH_THRESHOLDS);
+
+  const liveCondition = useMemo(() => {
+    if (deviations.length === 0) return health_summary.condition;
+    const latest = deviations[deviations.length - 1];
+    return classifyHealthStatusLocal(latest.disp_deviation_pct, latest.stiffness_change_pct, thresholds);
+  }, [deviations, health_summary.condition, thresholds]);
 
   const handleAck = async (alertId: number) => {
     await shmApi.acknowledgeAlert(structure.id, alertId);
@@ -33,27 +41,21 @@ export const HealthAssessmentModule: React.FC<{
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricTile
           label="Simulated Health Condition"
-          value={health_summary.condition}
-          subtext="Threshold Classification (Simulated)"
-          accent={
-            health_summary.condition === 'Normal'
-              ? 'emerald'
-              : health_summary.condition === 'Warning'
-              ? 'amber'
-              : 'rose'
-          }
+          value={liveCondition}
+          subtext="Evaluated via active thresholds"
+          accent={liveCondition === 'Normal' ? 'emerald' : liveCondition === 'Warning' ? 'amber' : 'rose'}
           icon={<ShieldAlert className="h-4 w-4" />}
         />
         <MetricTile
           label="Response Deviation"
           value={`${health_summary.latest_disp_deviation_pct}%`}
-          subtext="Warn ≥ ±10% | Critical ≥ ±20%"
+          subtext={`Warn ≥ ±${thresholds.warning_disp_pct}% | Crit ≥ ±${thresholds.critical_disp_pct}%`}
           accent="cyan"
         />
         <MetricTile
           label="Stiffness Proxy Change"
           value={`${health_summary.latest_stiffness_change_pct}%`}
-          subtext="Warn ≤ -10% | Critical ≤ -18%"
+          subtext={`Warn ≤ ${thresholds.warning_stiff_pct}% | Crit ≤ ${thresholds.critical_stiff_pct}%`}
           accent="amber"
         />
         <MetricTile
@@ -65,11 +67,69 @@ export const HealthAssessmentModule: React.FC<{
         />
       </div>
 
+      {/* Configurable Anomaly Thresholds */}
+      <SectionCard
+        title="Configurable Anomaly & Alert Thresholds"
+        subtitle="Adjust displacement deviation and stiffness loss limits to evaluate sensitivity"
+        rightSlot={<Sliders className="h-4 w-4 text-cyan-400" />}
+      >
+        <div className="grid grid-cols-2 gap-4 text-xs md:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-slate-400">Warning Disp. Dev (±%)</label>
+            <input
+              type="number"
+              step="1"
+              min={2}
+              max={30}
+              value={thresholds.warning_disp_pct}
+              onChange={(e) => setThresholds((t) => ({ ...t, warning_disp_pct: Number(e.target.value) }))}
+              className="w-full rounded-lg border border-slate-700 bg-[#060d1a] px-3 py-1.5 font-mono text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-slate-400">Critical Disp. Dev (±%)</label>
+            <input
+              type="number"
+              step="1"
+              min={5}
+              max={50}
+              value={thresholds.critical_disp_pct}
+              onChange={(e) => setThresholds((t) => ({ ...t, critical_disp_pct: Number(e.target.value) }))}
+              className="w-full rounded-lg border border-slate-700 bg-[#060d1a] px-3 py-1.5 font-mono text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-slate-400">Warning Stiffness ΔK (%)</label>
+            <input
+              type="number"
+              step="1"
+              min={-40}
+              max={-2}
+              value={thresholds.warning_stiff_pct}
+              onChange={(e) => setThresholds((t) => ({ ...t, warning_stiff_pct: Number(e.target.value) }))}
+              className="w-full rounded-lg border border-slate-700 bg-[#060d1a] px-3 py-1.5 font-mono text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-slate-400">Critical Stiffness ΔK (%)</label>
+            <input
+              type="number"
+              step="1"
+              min={-60}
+              max={-5}
+              value={thresholds.critical_stiff_pct}
+              onChange={(e) => setThresholds((t) => ({ ...t, critical_stiff_pct: Number(e.target.value) }))}
+              className="w-full rounded-lg border border-slate-700 bg-[#060d1a] px-3 py-1.5 font-mono text-white"
+            />
+          </div>
+        </div>
+      </SectionCard>
+
       {/* Threshold Envelopes */}
       <SectionCard
         title="Baseline Deviation & Stiffness Indicator Envelopes"
         subtitle="Visualizing Normal, Warning, and Critical simulated condition bands"
-        rightSlot={<ConditionBadge condition={health_summary.condition} />}
+        rightSlot={<ConditionBadge condition={liveCondition} />}
       >
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
@@ -86,10 +146,10 @@ export const HealthAssessmentModule: React.FC<{
               <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
               <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <ReferenceLine y={10} stroke="#f59e0b" strokeDasharray="4 4" />
-              <ReferenceLine y={20} stroke="#f43f5e" strokeDasharray="4 4" />
-              <ReferenceLine y={-10} stroke="#f59e0b" strokeDasharray="4 4" />
-              <ReferenceLine y={-18} stroke="#f43f5e" strokeDasharray="4 4" />
+              <ReferenceLine y={thresholds.warning_disp_pct} stroke="#f59e0b" strokeDasharray="4 4" />
+              <ReferenceLine y={thresholds.critical_disp_pct} stroke="#f43f5e" strokeDasharray="4 4" />
+              <ReferenceLine y={thresholds.warning_stiff_pct} stroke="#f59e0b" strokeDasharray="4 4" />
+              <ReferenceLine y={thresholds.critical_stiff_pct} stroke="#f43f5e" strokeDasharray="4 4" />
               <Line type="monotone" dataKey="dispDev" name="Disp. Deviation (%)" stroke="#22d3ee" strokeWidth={2} />
               <Line type="monotone" dataKey="strainDev" name="Strain Deviation (%)" stroke="#a78bfa" strokeWidth={1.5} />
               <Line type="monotone" dataKey="stiffChg" name="Stiffness ΔK (%)" stroke="#f59e0b" strokeWidth={2} />

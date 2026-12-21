@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileDown } from 'lucide-react';
+import { FileDown, Table } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -17,11 +17,23 @@ import { exportDashboardPdf } from '../../services/pdfExport';
 import type { StructureDashboard } from '../../types/shm';
 import { SectionCard, SimulatedBanner } from '../ui';
 
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | boolean>>) {
+  const escape = (v: string | number | boolean) => `"${String(v).replace(/"/g, '""')}"`;
+  const csv = [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export const AnalyticsReportsModule: React.FC<{
   dashboard: StructureDashboard;
   backendMode: BackendMode;
 }> = ({ dashboard, backendMode }) => {
-  const { construction_stages, baseline, deviations, ai_runs } = dashboard;
+  const { structure, construction_stages, baseline, deviations, sensor_readings, ai_runs } = dashboard;
   const [exporting, setExporting] = useState(false);
 
   const handleDownloadPdf = async () => {
@@ -31,6 +43,37 @@ export const AnalyticsReportsModule: React.FC<{
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleExportTelemetryCsv = () => {
+    downloadCsv(
+      `SSBT_Telemetry_${structure.id}.csv`,
+      [
+        'Timestamp UTC',
+        'Device ID',
+        'Displacement (mm)',
+        'Strain (ue)',
+        'Vibration (Hz)',
+        'Temperature (C)',
+        'Disp Deviation (%)',
+        'Stiffness Change (%)',
+        'Quarantine Status',
+      ],
+      sensor_readings.map((r, i) => {
+        const dev = deviations[i];
+        return [
+          r.timestamp_utc,
+          r.device_id,
+          r.displacement_mm,
+          r.strain_ue,
+          r.vibration_hz,
+          r.temperature_c,
+          dev?.disp_deviation_pct ?? 0,
+          dev?.stiffness_change_pct ?? 0,
+          r.quarantine_status,
+        ];
+      })
+    );
   };
 
   const aiComparison = ai_runs.map((r, i) => ({
@@ -43,14 +86,23 @@ export const AnalyticsReportsModule: React.FC<{
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SimulatedBanner />
-        <button
-          onClick={handleDownloadPdf}
-          disabled={exporting}
-          className="flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 hover:bg-cyan-400 disabled:opacity-50"
-        >
-          <FileDown className="h-4 w-4" />
-          {exporting ? 'Generating PDF...' : 'Download Engineering PDF Report'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={handleExportTelemetryCsv}
+            className="flex items-center gap-2 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+          >
+            <Table className="h-4 w-4" />
+            Export Telemetry CSV
+          </button>
+          <button
+            onClick={handleDownloadPdf}
+            disabled={exporting}
+            className="flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-lg shadow-cyan-500/20 hover:bg-cyan-400 disabled:opacity-50"
+          >
+            <FileDown className="h-4 w-4" />
+            {exporting ? 'Generating PDF...' : 'Download Engineering PDF Report'}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -136,9 +188,9 @@ export const AnalyticsReportsModule: React.FC<{
 
       <SectionCard
         title="Longitudinal Structural Deformation Trend"
-        subtitle="Operational displacement vs. thermal & stiffness progression"
+        subtitle="Operational displacement vs. initialized baseline"
       >
-        <div className="h-64 w-full">
+        <div className="h-60 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={deviations.map((d) => ({
@@ -156,6 +208,43 @@ export const AnalyticsReportsModule: React.FC<{
               <Area type="monotone" dataKey="baseline" name="Baseline (mm)" stroke="#94a3b8" fill="none" strokeDasharray="4 4" />
             </AreaChart>
           </ResponsiveContainer>
+        </div>
+      </SectionCard>
+
+      {/* Historical Monitoring Data Table */}
+      <SectionCard
+        title="Historical Monitoring Telemetry Log"
+        subtitle="Full chronological dataset exported by CSV / PDF"
+      >
+        <div className="max-h-72 overflow-auto rounded-lg border border-slate-800">
+          <table className="w-full text-left font-mono text-xs">
+            <thead className="sticky top-0 bg-[#060d1a] text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Timestamp</th>
+                <th className="px-3 py-2">Device</th>
+                <th className="px-3 py-2">Disp (mm)</th>
+                <th className="px-3 py-2">Strain (με)</th>
+                <th className="px-3 py-2">Freq (Hz)</th>
+                <th className="px-3 py-2">Temp (°C)</th>
+                <th className="px-3 py-2">Disp Dev %</th>
+                <th className="px-3 py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800 text-slate-200">
+              {sensor_readings.map((r, i) => (
+                <tr key={r.id}>
+                  <td className="px-3 py-2">{r.timestamp_utc.slice(0, 16).replace('T', ' ')}</td>
+                  <td className="px-3 py-2">{r.device_id}</td>
+                  <td className="px-3 py-2 text-cyan-300">{r.displacement_mm.toFixed(2)}</td>
+                  <td className="px-3 py-2">{r.strain_ue.toFixed(1)}</td>
+                  <td className="px-3 py-2">{r.vibration_hz.toFixed(2)}</td>
+                  <td className="px-3 py-2">{r.temperature_c.toFixed(1)}</td>
+                  <td className="px-3 py-2">{deviations[i]?.disp_deviation_pct ?? 0}%</td>
+                  <td className="px-3 py-2">{r.quarantine_status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </SectionCard>
     </div>
