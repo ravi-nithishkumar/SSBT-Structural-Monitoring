@@ -46,6 +46,7 @@ jobs:
 
       - name: Build production bundle (injecting Supabase public env vars during Vite build)
         env:
+          VITE_BASE_PATH: /SSBT-Structural-Monitoring/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
