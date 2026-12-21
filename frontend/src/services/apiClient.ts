@@ -21,6 +21,18 @@ import {
 
 export type BackendMode = 'fastapi_sqlite' | 'local_simulation_fallback';
 
+let authTokenProvider: (() => Promise<string | null>) | null = null;
+
+export function setAuthTokenProvider(provider: (() => Promise<string | null>) | null): void {
+  authTokenProvider = provider;
+}
+
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  if (!authTokenProvider) return {};
+  const token = await authTokenProvider();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 const API_BASE = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const apiUrl = (path: string) => `${API_BASE}${path}`;
 
@@ -350,15 +362,27 @@ async function tryFetch<T>(url: string, options?: RequestInit): Promise<{ ok: tr
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2500);
-    const res = await fetch(apiUrl(url), { ...options, signal: controller.signal });
+    const headers = new Headers(options?.headers);
+    if (authTokenProvider) {
+      const token = await authTokenProvider();
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    const res = await fetch(apiUrl(url), { ...options, headers, signal: controller.signal });
     clearTimeout(timer);
+    // Never silently fall back to local data when the backend explicitly rejects auth
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`HTTP ${res.status}: Unauthorized — please sign in again.`);
+    }
     if (!res.ok) {
       const errText = await res.text();
       throw new Error(errText || `HTTP ${res.status}`);
     }
     const data = (await res.json()) as T;
     return { ok: true, data };
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes('HTTP 401') || err.message.includes('HTTP 403'))) {
+      throw err;
+    }
     return { ok: false };
   }
 }

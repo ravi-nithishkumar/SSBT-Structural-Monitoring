@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
+from .auth import require_authenticated_user, require_user_or_esp32_key
 from .database import db_session, init_db
 from .schemas import (
     AITrainRequest,
@@ -47,9 +49,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_allowed_origins = [
+    o.strip()
+    for o in os.getenv(
+        "ALLOWED_ORIGINS",
+        "http://localhost:5173,https://ravi-nithishkumar.github.io",
+    ).split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -86,14 +97,17 @@ def health_check() -> Dict[str, Any]:
 
 
 @app.get("/api/structures")
-def list_structures() -> List[Dict[str, Any]]:
+def list_structures(_user: Dict[str, Any] = Depends(require_authenticated_user)) -> List[Dict[str, Any]]:
     with db_session() as conn:
         rows = conn.execute("SELECT * FROM structures ORDER BY created_at ASC").fetchall()
         return [dict(r) for r in rows]
 
 
 @app.post("/api/structures", status_code=201)
-def create_structure(payload: StructureCreate) -> Dict[str, Any]:
+def create_structure(
+    payload: StructureCreate,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         existing = conn.execute("SELECT id FROM structures WHERE id = ?", (payload.id,)).fetchone()
         if existing:
@@ -166,7 +180,10 @@ def create_structure(payload: StructureCreate) -> Dict[str, Any]:
 
 
 @app.get("/api/structures/{structure_id}/dashboard")
-def get_structure_dashboard(structure_id: str) -> Dict[str, Any]:
+def get_structure_dashboard(
+    structure_id: str,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         structure = _get_structure_or_404(conn, structure_id)
         stages = [
@@ -244,7 +261,11 @@ def get_structure_dashboard(structure_id: str) -> Dict[str, Any]:
 
 
 @app.post("/api/structures/{structure_id}/construction-stages")
-def upsert_construction_stage(structure_id: str, payload: ConstructionStageCreate) -> Dict[str, Any]:
+def upsert_construction_stage(
+    structure_id: str,
+    payload: ConstructionStageCreate,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         existing = conn.execute(
@@ -311,7 +332,11 @@ def upsert_construction_stage(structure_id: str, payload: ConstructionStageCreat
 
 
 @app.post("/api/structures/{structure_id}/ssbt/transfer")
-def execute_ssbt_transfer(structure_id: str, payload: SSBTTransferRequest) -> Dict[str, Any]:
+def execute_ssbt_transfer(
+    structure_id: str,
+    payload: SSBTTransferRequest,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         structure = _get_structure_or_404(conn, structure_id)
         if structure["structure_type"] != "new":
@@ -364,7 +389,11 @@ def execute_ssbt_transfer(structure_id: str, payload: SSBTTransferRequest) -> Di
 
 
 @app.post("/api/structures/{structure_id}/existing-baseline")
-def initialize_existing_baseline(structure_id: str, payload: ExistingBaselineRequest) -> Dict[str, Any]:
+def initialize_existing_baseline(
+    structure_id: str,
+    payload: ExistingBaselineRequest,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         params = payload.model_dump()
@@ -396,7 +425,10 @@ def initialize_existing_baseline(structure_id: str, payload: ExistingBaselineReq
 
 
 @app.post("/api/sensors/esp32/ingest")
-def ingest_esp32_telemetry(packet: ESP32TelemetryPacket) -> Dict[str, Any]:
+def ingest_esp32_telemetry(
+    packet: ESP32TelemetryPacket,
+    _caller: Dict[str, Any] = Depends(require_user_or_esp32_key),
+) -> Dict[str, Any]:
     """
     ESP32 REST/MQTT-compatible telemetry ingestion endpoint.
     All incoming packets enter quarantine ('pending_review') so the Self-Learning Engine
@@ -458,7 +490,11 @@ def ingest_esp32_telemetry(packet: ESP32TelemetryPacket) -> Dict[str, Any]:
 
 
 @app.put("/api/structures/{structure_id}/fem")
-def update_fem_model(structure_id: str, payload: FEMUpdateRequest) -> Dict[str, Any]:
+def update_fem_model(
+    structure_id: str,
+    payload: FEMUpdateRequest,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         members = [m.model_dump() for m in payload.members]
@@ -489,7 +525,11 @@ def update_fem_model(structure_id: str, payload: FEMUpdateRequest) -> Dict[str, 
 
 
 @app.post("/api/structures/{structure_id}/ai/train")
-def train_ai_model(structure_id: str, payload: AITrainRequest) -> Dict[str, Any]:
+def train_ai_model(
+    structure_id: str,
+    payload: AITrainRequest,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         if payload.use_only_validated:
@@ -540,7 +580,11 @@ def train_ai_model(structure_id: str, payload: AITrainRequest) -> Dict[str, Any]
 
 
 @app.post("/api/structures/{structure_id}/self-learning/review")
-def review_quarantined_readings(structure_id: str, payload: QuarantineDecision) -> Dict[str, Any]:
+def review_quarantined_readings(
+    structure_id: str,
+    payload: QuarantineDecision,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         if not payload.reading_ids:
@@ -570,7 +614,11 @@ def review_quarantined_readings(structure_id: str, payload: QuarantineDecision) 
 
 
 @app.post("/api/structures/{structure_id}/alerts/{alert_id}/ack")
-def acknowledge_alert(structure_id: str, alert_id: int) -> Dict[str, Any]:
+def acknowledge_alert(
+    structure_id: str,
+    alert_id: int,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
     with db_session() as conn:
         _get_structure_or_404(conn, structure_id)
         conn.execute(
@@ -581,9 +629,12 @@ def acknowledge_alert(structure_id: str, alert_id: int) -> Dict[str, Any]:
 
 
 @app.get("/api/structures/{structure_id}/reports/pdf")
-def download_pdf_report(structure_id: str):
+def download_pdf_report(
+    structure_id: str,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+):
     with db_session() as conn:
-        dash = get_structure_dashboard(structure_id)
+        dash = get_structure_dashboard(structure_id, _user)
         pdf_bytes = generate_shm_pdf_report(
             dash["structure"],
             dash["baseline"],

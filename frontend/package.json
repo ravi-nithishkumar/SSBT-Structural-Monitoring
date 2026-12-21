@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test src/tests/*.test.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",
     "lucide-react": "^0.468.0",
@@ -28,6 +29,6 @@
     "vite": "^6.0.3"
   },
   "overrides": {
-    "rollup": "npm:@rollup/wasm-node@^4.29.0"
+    "rollup": "npm:@rollup/wasm-node@^4.71.1"
   }
 }

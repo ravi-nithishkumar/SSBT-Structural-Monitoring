@@ -1,7 +1,7 @@
 import jsPDFModule from 'jspdf';
 import autoTableModule from 'jspdf-autotable';
 import type { StructureDashboard } from '../types/shm';
-import type { BackendMode } from './apiClient';
+import { type BackendMode, getAuthHeaders } from './apiClient.ts';
 import { computeSSBTTransferLocal } from './ssbtMath.ts';
 
 type JsPDFType = jsPDFModule;
@@ -170,7 +170,10 @@ export async function exportDashboardPdf(
   if (backendMode === 'fastapi_sqlite') {
     try {
       const apiBase = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
-      const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`);
+      const authHeaders = await getAuthHeaders();
+      const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`, {
+        headers: authHeaders,
+      });
       if (res.ok) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);

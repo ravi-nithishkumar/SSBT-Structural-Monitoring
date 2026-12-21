@@ -11,14 +11,18 @@ import {
   HardHat,
   Home,
   LayoutDashboard,
+  LogOut,
   Menu,
   Radio,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  UserCheck,
   X,
 } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import { LandingPage } from './components/LandingPage';
+import { LoginPage } from './components/LoginPage';
 import { MethodologyModal } from './components/MethodologyModal';
 import { AIPredictionModule } from './components/modules/AIPredictionModule';
 import { AnalyticsReportsModule } from './components/modules/AnalyticsReportsModule';
@@ -32,7 +36,8 @@ import { SelfLearningModule } from './components/modules/SelfLearningModule';
 import { SensorMonitoringModule } from './components/modules/SensorMonitoringModule';
 import { StructuresWorkflowModule } from './components/modules/StructuresWorkflowModule';
 import { ConditionBadge } from './components/ui';
-import { type BackendMode, shmApi } from './services/apiClient';
+import { type BackendMode, setAuthTokenProvider, shmApi } from './services/apiClient';
+import { getAccessToken, getCurrentSession, signOutUser, subscribeAuthChanges } from './services/authService';
 import type { Structure, StructureDashboard } from './types/shm';
 
 const NAV_ITEMS = [
@@ -50,7 +55,9 @@ const NAV_ITEMS = [
 ];
 
 export default function App() {
-  const [showLanding, setShowLanding] = useState<boolean>(true);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [showLanding, setShowLanding] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [structures, setStructures] = useState<Structure[]>([]);
   const [selectedId, setSelectedId] = useState<string>('STR-NEW-001');
@@ -60,6 +67,42 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    setAuthTokenProvider(() => getAccessToken());
+    let mounted = true;
+
+    getCurrentSession().then((initialSession) => {
+      if (!mounted) return;
+      setSession(initialSession);
+      setAuthReady(true);
+    });
+
+    const unsubscribe = subscribeAuthChanges((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      if (!nextSession) {
+        setStructures([]);
+        setDashboard(null);
+        setShowLanding(false);
+        setActiveTab('overview');
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    setSession(null);
+    setStructures([]);
+    setDashboard(null);
+    setShowLanding(false);
+    setActiveTab('overview');
+  }, []);
 
   const loadData = useCallback(async (targetId: string) => {
     setLoading(true);
@@ -73,20 +116,46 @@ export default function App() {
       setTfAvailable(health.tensorflowAvailable);
       setStructures(listRes.structures);
       setDashboard(dashRes.dashboard);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('401')) {
+        await handleSignOut();
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [handleSignOut]);
 
   useEffect(() => {
+    if (!session) return;
     loadData(selectedId);
-  }, [selectedId, loadData]);
+  }, [session, selectedId, loadData]);
 
   const handleRefresh = async () => {
+    if (!session) return;
     await loadData(selectedId);
   };
 
   const activeNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#060d1a] text-sm text-slate-300">
+        Verifying secure session...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <LoginPage
+        onAuthenticated={async () => {
+          const next = await getCurrentSession();
+          setSession(next);
+          setShowLanding(false);
+        }}
+      />
+    );
+  }
 
   if (showLanding) {
     return (
@@ -191,6 +260,19 @@ export default function App() {
             <BookOpen className="h-3.5 w-3.5" />
             Math Formulation &amp; Docs
           </button>
+          <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 px-3 py-2 text-slate-300">
+            <div className="flex items-center gap-1.5 font-medium text-emerald-300">
+              <UserCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{session.user.email || 'Authenticated User'}</span>
+            </div>
+          </div>
+          <button
+            onClick={handleSignOut}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/35 bg-rose-950/25 px-3 py-2 font-medium text-rose-200 transition hover:bg-rose-900/40"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
           <div className="rounded-lg border border-slate-800 bg-[#060d1a] px-3 py-2 text-slate-400">
             <div className="flex items-center justify-between">
               <span>API Engine:</span>
@@ -246,6 +328,13 @@ export default function App() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <button
+              onClick={handleSignOut}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-900/45"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </header>
