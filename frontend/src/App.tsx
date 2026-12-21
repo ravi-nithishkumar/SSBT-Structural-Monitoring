@@ -6,6 +6,7 @@ import {
   Box,
   BrainCircuit,
   Building2,
+  FlaskConical,
   GitMerge,
   HardHat,
   Home,
@@ -25,6 +26,7 @@ import { ConstructionStageModule } from './components/modules/ConstructionStageM
 import { FEMAnalysisModule } from './components/modules/FEMAnalysisModule';
 import { HealthAssessmentModule } from './components/modules/HealthAssessmentModule';
 import { ProjectOverviewModule } from './components/modules/ProjectOverviewModule';
+import { ResearchValidationModule } from './components/modules/ResearchValidationModule';
 import { SSBTTransferModule } from './components/modules/SSBTTransferModule';
 import { SelfLearningModule } from './components/modules/SelfLearningModule';
 import { SensorMonitoringModule } from './components/modules/SensorMonitoringModule';
@@ -44,6 +46,7 @@ const NAV_ITEMS = [
   { id: 'health', label: '8. Health Assessment', icon: ShieldAlert },
   { id: 'structures', label: '9. New & Existing Structures', icon: Building2 },
   { id: 'reports', label: '10. Analytics & Reports', icon: BarChart3 },
+  { id: 'validation', label: '11. Research Validation', icon: FlaskConical },
 ];
 
 export default function App() {
@@ -281,6 +284,13 @@ export default function App() {
               )}
               {activeTab === 'reports' && (
                 <AnalyticsReportsModule dashboard={dashboard} backendMode={backendMode} />
+              )}
+              {activeTab === 'validation' && (
+                <ResearchValidationModule
+                  dashboard={dashboard}
+                  backendMode={backendMode}
+                  onRefresh={handleRefresh}
+                />
               )}
             </>
           )}

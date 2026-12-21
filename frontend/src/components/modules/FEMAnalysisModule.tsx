@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Sliders, Box } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { shmApi } from '../../services/apiClient';
+import { runFEMConvergenceSweep, solve2DofFrameStiffness } from '../../services/ssbtMath';
 import type { FEMMember, StructureDashboard } from '../../types/shm';
 import { MetricTile, SectionCard, SimulatedBanner } from '../ui';
 
@@ -43,6 +44,17 @@ export const FEMAnalysisModule: React.FC<{
     return '#06b6d4';
   };
 
+  const sweepData = useMemo(
+    () => runFEMConvergenceSweep(eGpa, mode1Fem, mode1Meas, members),
+    [eGpa, mode1Fem, mode1Meas, members]
+  );
+
+  const twoDof = useMemo(() => {
+    const k1 = 120 * Math.max(eFactor, 0.2);
+    const k2 = 95 * Math.max(eFactor, 0.2);
+    return solve2DofFrameStiffness(k1, k2, 18, 24);
+  }, [eFactor]);
+
   return (
     <div className="space-y-5">
       <SimulatedBanner text="Simulated FEM Data — No external ANSYS, ABAQUS, or OpenSees solver is linked; elastic frame responses are simulated approximations." />
@@ -68,7 +80,7 @@ export const FEMAnalysisModule: React.FC<{
             label="Mean Nodal Disp Error"
             value={fem.mean_disp_error_pct.toFixed(2)}
             unit="%"
-            subtext="FEM vs. Sensor Response"
+            subtext={`MAC Score: ${fem.mac_score !== undefined ? fem.mac_score.toFixed(4) : '—'} | 2-DOF u₂=${twoDof.u2}`}
             accent="slate"
           />
           <MetricTile
@@ -279,6 +291,28 @@ export const FEMAnalysisModule: React.FC<{
             <Sliders className="h-4 w-4" />
             {saving ? 'Calibrating FEM...' : 'Apply FEM Calibration & Assess Stiffness'}
           </button>
+        </div>
+      </SectionCard>
+
+      {/* Convergence Sweep Chart */}
+      <SectionCard
+        title="FEM Calibration Convergence Sweep (α ∈ [0.76, 1.08])"
+        subtitle="Modal frequency error, displacement error, and combined residual across Young's modulus scaling factor α"
+        badge="Numerical Check"
+      >
+        <div className="h-60 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={sweepData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <XAxis dataKey="alpha" stroke="#94a3b8" fontSize={11} />
+              <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
+              <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="freqErrorPct" name="Mode 1 Freq Error (%)" stroke="#22d3ee" strokeWidth={2} />
+              <Line type="monotone" dataKey="dispErrorPct" name="Mean Disp Error (%)" stroke="#10b981" strokeWidth={2} />
+              <Line type="monotone" dataKey="combinedResidual" name="Combined Residual (%)" stroke="#f59e0b" strokeWidth={2} strokeDasharray="4 4" />
+            </LineChart>
+          </ResponsiveContainer>
         </div>
       </SectionCard>
     </div>

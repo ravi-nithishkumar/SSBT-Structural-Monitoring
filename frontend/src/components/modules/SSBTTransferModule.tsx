@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowRight, GitMerge, Info } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, GitMerge, Info, Sigma } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { shmApi } from '../../services/apiClient';
+import { computeSSBTTransferLocal } from '../../services/ssbtMath';
 import type { SSBTTransferResult, StructureDashboard } from '../../types/shm';
 import { MetricTile, SectionCard } from '../ui';
 
@@ -21,14 +22,48 @@ export const SSBTTransferModule: React.FC<{
   dashboard: StructureDashboard;
   onRefresh: () => Promise<void>;
 }> = ({ dashboard, onRefresh }) => {
-  const { structure, construction_stages, baseline, deviations } = dashboard;
+  const { structure, construction_stages, baseline, deviations, sensor_readings } = dashboard;
   const [gammaDisp, setGammaDisp] = useState<number>(baseline?.params?.gamma_disp ?? 1.05);
   const [gammaStrain, setGammaStrain] = useState<number>(baseline?.params?.gamma_strain ?? 1.04);
   const [deltaDisp, setDeltaDisp] = useState<number>(baseline?.params?.delta_disp_commissioning_mm ?? 0.35);
   const [deltaStrain, setDeltaStrain] = useState<number>(baseline?.params?.delta_strain_commissioning_ue ?? 18.0);
   const [etaBc, setEtaBc] = useState<number>(baseline?.params?.eta_boundary ?? 0.98);
-  const [transferResult, setTransferResult] = useState<SSBTTransferResult | null>(null);
+  const [alphaFem, setAlphaFem] = useState<number>(baseline?.params?.fem_penalty_alpha ?? 1.5);
+  const [lastExecuted, setLastExecuted] = useState<SSBTTransferResult | null>(null);
   const [running, setRunning] = useState(false);
+
+  // Live preview of SSBT math + validation benchmark for New Structures
+  const liveValidation = useMemo(() => {
+    if (structure.structure_type !== 'new' || construction_stages.length === 0) return null;
+    return computeSSBTTransferLocal(
+      construction_stages,
+      structure.thermal_ref_c,
+      structure.thermal_beta_disp,
+      structure.thermal_beta_strain,
+      {
+        gamma_disp: gammaDisp,
+        gamma_strain: gammaStrain,
+        delta_disp_commissioning_mm: deltaDisp,
+        delta_strain_commissioning_ue: deltaStrain,
+        eta_boundary: etaBc,
+        fem_penalty_alpha: alphaFem,
+      },
+      sensor_readings
+    );
+  }, [
+    structure,
+    construction_stages,
+    sensor_readings,
+    gammaDisp,
+    gammaStrain,
+    deltaDisp,
+    deltaStrain,
+    etaBc,
+    alphaFem,
+  ]);
+
+  const activeAnalysis = lastExecuted ?? liveValidation;
+  const benchmark = activeAnalysis?.validation_benchmark;
 
   const handleRunSSBT = async () => {
     setRunning(true);
@@ -39,8 +74,9 @@ export const SSBTTransferModule: React.FC<{
         delta_disp_commissioning_mm: deltaDisp,
         delta_strain_commissioning_ue: deltaStrain,
         eta_boundary: etaBc,
+        fem_penalty_alpha: alphaFem,
       });
-      setTransferResult(res);
+      setLastExecuted(res);
       await onRefresh();
     } finally {
       setRunning(false);
@@ -61,8 +97,7 @@ export const SSBTTransferModule: React.FC<{
           OperationalInit: Number((baseline.op_strain_ue / 50).toFixed(2)),
           LatestMeasured: Number(
             (
-              (dashboard.sensor_readings[dashboard.sensor_readings.length - 1]?.strain_ue ??
-                baseline.op_strain_ue) / 50
+              (sensor_readings[sensor_readings.length - 1]?.strain_ue ?? baseline.op_strain_ue) / 50
             ).toFixed(2)
           ),
         },
@@ -75,27 +110,67 @@ export const SSBTTransferModule: React.FC<{
       ]
     : [];
 
+  const benchmarkChartData = benchmark
+    ? [
+        {
+          method: 'Proposed SSBT',
+          BaselineMm: benchmark.ssbt_baseline_disp_mm,
+          InitErrorPct: benchmark.ssbt_init_error_pct,
+        },
+        {
+          method: 'OMA-Only (1st Sample)',
+          BaselineMm: benchmark.oma_only_baseline_disp_mm,
+          InitErrorPct: benchmark.oma_init_error_pct,
+        },
+        {
+          method: 'Nominal FEM Only',
+          BaselineMm: benchmark.fem_nominal_baseline_disp_mm,
+          InitErrorPct: benchmark.fem_init_error_pct,
+        },
+      ]
+    : [];
+
   return (
     <div className="space-y-5">
-      {/* Research Positioning Banner */}
       <div className="flex items-start gap-3 rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-4 text-xs text-cyan-100">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
         <div>
           <strong className="text-cyan-300">Proposed Algorithmic Prototype vs. Established Methods:</strong>{' '}
           Conventional SHM initializes baselines via post-commissioning Operational Modal Analysis (OMA), discarding
-          locked-in construction history. The <strong>SSBT Transfer Operator</strong> shown here is a{' '}
-          <em>proposed mathematical prototype</em> with documented linear thermal &amp; stiffness-proxy assumptions —
-          experimental field validation is not claimed.
+          locked-in construction history. The <strong>SSBT Transfer Operator</strong> implemented here combines thermal
+          normalization, concrete maturity scaling, and FEM-consistency weighting as a{' '}
+          <em>proposed mathematical prototype</em> with live benchmark ablation — experimental field validation is not
+          claimed.
         </div>
       </div>
 
       {/* 4-Step Pipeline Visual */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         {[
-          { step: '01', title: 'Construction Input', desc: `${construction_stages.length} stage records + thermal norm` },
-          { step: '02', title: 'Initial Const. Baseline', desc: baseline?.const_disp_mm ? `δ_const = ${baseline.const_disp_mm} mm` : 'Awaiting stages / Existing' },
-          { step: '03', title: 'SSBT Transfer T(B)', desc: `γ_δ=${gammaDisp}, η_bc=${etaBc}` },
-          { step: '04', title: 'Operational Baseline', desc: baseline ? `δ_0,op = ${baseline.op_disp_mm} mm` : 'Not initialized' },
+          {
+            step: '01',
+            title: 'Stage Input & Thermal Norm',
+            desc: `${construction_stages.length} stages | ΔVar=${benchmark?.thermal_variance_reduction_pct ?? 0}%`,
+          },
+          {
+            step: '02',
+            title: 'Maturity & FEM Prior B_const',
+            desc: activeAnalysis ? `δ_const = ${activeAnalysis.const_disp_mm} mm` : 'Existing Workflow B',
+          },
+          {
+            step: '03',
+            title: 'SSBT Transfer T(B_const)',
+            desc: `γ_δ=${gammaDisp}, η_bc=${etaBc}, α=${alphaFem}`,
+          },
+          {
+            step: '04',
+            title: 'Operational Baseline B_0',
+            desc: activeAnalysis
+              ? `δ_0,op = ${activeAnalysis.op_disp_mm} mm`
+              : baseline
+              ? `δ_0,op = ${baseline.op_disp_mm} mm`
+              : 'Not initialized',
+          },
         ].map((item, i) => (
           <div key={item.step} className="relative rounded-xl border border-slate-800 bg-[#0a1628] p-4">
             <div className="flex items-center justify-between">
@@ -108,6 +183,37 @@ export const SSBTTransferModule: React.FC<{
         ))}
       </div>
 
+      {/* Mathematical Validation KPIs */}
+      {benchmark && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricTile
+            label="SSBT Init Error vs. Window"
+            value={`${benchmark.ssbt_init_error_pct}%`}
+            subtext={`|${benchmark.ssbt_baseline_disp_mm} - ${benchmark.commissioning_window_mean_mm}| = ${benchmark.ssbt_init_error_mm} mm`}
+            accent="cyan"
+            icon={<Sigma className="h-4 w-4" />}
+          />
+          <MetricTile
+            label="OMA-Only Init Error"
+            value={`${benchmark.oma_init_error_pct}%`}
+            subtext={`1st Sample: ${benchmark.oma_only_baseline_disp_mm} mm (Δ=${benchmark.oma_init_error_mm} mm)`}
+            accent="amber"
+          />
+          <MetricTile
+            label="Nominal FEM Error"
+            value={`${benchmark.fem_init_error_pct}%`}
+            subtext={`Design FEM: ${benchmark.fem_nominal_baseline_disp_mm} mm (Δ=${benchmark.fem_init_error_mm} mm)`}
+            accent="rose"
+          />
+          <MetricTile
+            label="Thermal Residual Reduction"
+            value={`${benchmark.thermal_variance_reduction_pct}%`}
+            subtext={`Transfer Confidence C_SSBT: ${((activeAnalysis?.transfer_confidence ?? 0) * 100).toFixed(1)}%`}
+            accent="emerald"
+          />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* SSBT Transfer Parameters */}
         <SectionCard
@@ -118,14 +224,14 @@ export const SSBTTransferModule: React.FC<{
           {structure.structure_type === 'existing' ? (
             <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-4 text-xs text-slate-300">
               Active structure uses <strong>Workflow B (Existing Structure)</strong>. Baseline was initialized via
-              inspection condition factor + FEM + initial operational window. Switch to a New Structure (or create one
-              in Module 9) to execute full construction-to-service SSBT transfer.
+              inspection condition factor + FEM + initial operational window. Switch to a New Structure in Module 9 to
+              run full construction-to-service SSBT transfer and ablation.
             </div>
           ) : (
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-slate-400">Disp. Redistribution γ_δ</label>
+                  <label className="mb-1 block text-slate-400">Disp. Factor γ_δ</label>
                   <input
                     type="number"
                     step="0.01"
@@ -135,7 +241,7 @@ export const SSBTTransferModule: React.FC<{
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-slate-400">Strain Redistribution γ_ε</label>
+                  <label className="mb-1 block text-slate-400">Strain Factor γ_ε</label>
                   <input
                     type="number"
                     step="0.01"
@@ -171,11 +277,25 @@ export const SSBTTransferModule: React.FC<{
                 </label>
                 <input
                   type="range"
-                  min={0.8}
-                  max={1.15}
+                  min={0.85}
+                  max={1.12}
                   step={0.01}
                   value={etaBc}
                   onChange={(e) => setEtaBc(Number(e.target.value))}
+                  className="w-full accent-cyan-400"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-slate-400">
+                  FEM Consistency Penalty α_FEM ({alphaFem.toFixed(1)})
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={4}
+                  step={0.25}
+                  value={alphaFem}
+                  onChange={(e) => setAlphaFem(Number(e.target.value))}
                   className="w-full accent-cyan-400"
                 />
               </div>
@@ -185,24 +305,8 @@ export const SSBTTransferModule: React.FC<{
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
               >
                 <GitMerge className="h-4 w-4" />
-                {running ? 'Executing Transfer...' : 'Execute SSBT Baseline Transfer'}
+                {running ? 'Applying Transfer...' : 'Commit SSBT Operational Baseline'}
               </button>
-            </div>
-          )}
-
-          {baseline && (
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <MetricTile
-                label="Transfer Confidence"
-                value={`${(baseline.transfer_confidence * 100).toFixed(1)}%`}
-                accent="cyan"
-              />
-              <MetricTile
-                label="Op. Disp Baseline"
-                value={baseline.op_disp_mm.toFixed(2)}
-                unit="mm"
-                accent="emerald"
-              />
             </div>
           )}
         </SectionCard>
@@ -210,7 +314,7 @@ export const SSBTTransferModule: React.FC<{
         {/* Baseline Comparison Chart */}
         <SectionCard
           title="Baseline Comparison & Transfer Alignment"
-          subtitle="Construction baseline vs. Initialized operational baseline vs. Latest service reading"
+          subtitle="Construction baseline vs. Transferred operational baseline vs. Latest service reading"
           className="lg:col-span-2"
         >
           <div className="h-72 w-full">
@@ -230,12 +334,86 @@ export const SSBTTransferModule: React.FC<{
         </SectionCard>
       </div>
 
-      {/* Deviation Analysis */}
+      {/* Benchmark & Sensitivity Validation Row */}
+      {benchmark && (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <SectionCard
+            title="Mathematical Benchmark: SSBT vs. OMA-Only vs. Nominal FEM"
+            subtitle={`Initialization error (%) relative to healthy commissioning mean (${benchmark.commissioning_window_mean_mm} mm)`}
+            badge="Live Ablation"
+          >
+            <div className="h-60 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={benchmarkChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="method" stroke="#94a3b8" fontSize={11} />
+                  <YAxis stroke="#94a3b8" fontSize={11} unit="%" />
+                  <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                  <Bar dataKey="InitErrorPct" name="Initialization Error (%)" fill="#22d3ee" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            title="Boundary Stiffness Sensitivity Sweep (η_bc)"
+            subtitle="Transferred displacement and SSBT confidence across η_bc ∈ [0.88, 1.08]"
+          >
+            <div className="h-60 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={benchmark.sensitivity_sweep}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                  <XAxis dataKey="eta_boundary" stroke="#94a3b8" fontSize={11} />
+                  <YAxis yAxisId="left" stroke="#22d3ee" fontSize={11} unit=" mm" domain={['auto', 'auto']} />
+                  <YAxis yAxisId="right" orientation="right" stroke="#10b981" fontSize={11} domain={[0, 1]} />
+                  <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Line yAxisId="left" type="monotone" dataKey="op_disp_mm" name="Op. Baseline (mm)" stroke="#22d3ee" strokeWidth={2} />
+                  <Line yAxisId="right" type="monotone" dataKey="transfer_confidence" name="Confidence C_SSBT" stroke="#10b981" strokeWidth={2} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {/* Documented SSBT Mathematical Equations */}
       <SectionCard
-        title="Structural Response Deviation Analysis"
-        subtitle="Percentage deviation of displacement and stiffness proxy relative to transferred operational baseline"
+        title="Documented SSBT Mathematical Formulation"
+        subtitle="Exact equations executed by ssbtMath.ts and backend/app/services/ssbt.py"
+        badge="Proposed Equations"
       >
-        <div className="h-64 w-full">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 font-mono text-[11px] text-slate-200">
+          <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-3.5 space-y-1.5">
+            <div className="font-sans text-[11px] font-semibold text-cyan-300">1. Thermal Normalization (T_ref = {structure.thermal_ref_c}°C)</div>
+            <div>δ̃_s = δ_s − β_δ · (T_s − T_ref)</div>
+            <div>ε̃_s = ε_s − β_ε · (T_s − T_ref)</div>
+            <div className="pt-2 font-sans text-[11px] font-semibold text-cyan-300">2. Maturity &amp; FEM-Consistency Prior Weighting</div>
+            <div>ϕ_s = 0.65 + 0.35 · (M_s / 100)</div>
+            <div>e_s = |δ_s − δ_FEM,s| / max(δ_FEM,s, 10⁻⁶)</div>
+            <div>w̃_s = w_base,s · ϕ_s · exp(−α_FEM · min(e_s, 1))</div>
+            <div>w_s = w̃_s / Σ w̃_j ,  δ̃_const = Σ w_s · δ̃_s</div>
+          </div>
+          <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-3.5 space-y-1.5">
+            <div className="font-sans text-[11px] font-semibold text-emerald-300">3. Transfer Operator T(B_const) → B_service,0</div>
+            <div>δ_0,op = γ_δ · δ̃_const + Δδ_commissioning</div>
+            <div>ε_0,op = γ_ε · ε̃_const + Δε_commissioning</div>
+            <div>K̂_comp = (f_1,final / f_1,FEM)² ,  K_0,op = η_bc · K̂_comp</div>
+            <div>f_0,op = f_1,final · √max(η_bc, 0.1)</div>
+            <div className="pt-2 font-sans text-[11px] font-semibold text-emerald-300">4. Confidence &amp; Transfer Error</div>
+            <div>NRMSE_FEM = min(√(mean(e_s²)), 0.8)</div>
+            <div>C_SSBT = exp(−0.5 · |1 − η_bc|) · (1 − NRMSE_FEM)</div>
+            <div>Err_init (%) = |δ_baseline − δ̄_comm| / δ̄_comm × 100</div>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Deviation Analysis + Stage Breakdown */}
+      <SectionCard
+        title="Structural Response Deviation & Stage-Wise Bayesian Prior Breakdown"
+        subtitle="Operational deviation relative to transferred baseline and maturity-weighted stage priors"
+      >
+        <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={deviations.map((d) => ({
@@ -257,25 +435,29 @@ export const SSBTTransferModule: React.FC<{
           </ResponsiveContainer>
         </div>
 
-        {transferResult && (
+        {activeAnalysis && (
           <div className="mt-4 overflow-x-auto rounded-lg border border-slate-800">
             <table className="w-full text-left font-mono text-xs">
               <thead className="bg-[#060d1a] text-slate-400">
                 <tr>
                   <th className="px-3 py-2">Stage</th>
-                  <th className="px-3 py-2">Raw Disp (mm)</th>
-                  <th className="px-3 py-2">Thermal Norm Disp (mm)</th>
-                  <th className="px-3 py-2">Norm Weight</th>
+                  <th className="px-3 py-2">Raw Disp</th>
+                  <th className="px-3 py-2">Thermal Norm</th>
+                  <th className="px-3 py-2">Maturity ϕ</th>
+                  <th className="px-3 py-2">FEM Err %</th>
+                  <th className="px-3 py-2">Prior Weight w</th>
                   <th className="px-3 py-2">Stiffness Ratio</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800 text-slate-200">
-                {transferResult.stage_breakdown.map((row) => (
+                {activeAnalysis.stage_breakdown.map((row) => (
                   <tr key={row.stage_order}>
-                    <td className="px-3 py-2">{row.stage_name}</td>
-                    <td className="px-3 py-2">{row.raw_disp_mm}</td>
-                    <td className="px-3 py-2 text-cyan-300">{row.thermal_norm_disp_mm}</td>
-                    <td className="px-3 py-2">{row.weight_norm}</td>
+                    <td className="px-3 py-2 font-sans">{row.stage_name}</td>
+                    <td className="px-3 py-2">{row.raw_disp_mm} mm</td>
+                    <td className="px-3 py-2 text-cyan-300">{row.thermal_norm_disp_mm} mm</td>
+                    <td className="px-3 py-2">{row.maturity_factor}</td>
+                    <td className="px-3 py-2">{row.fem_disp_error_pct}%</td>
+                    <td className="px-3 py-2 text-emerald-300">{row.weight_norm}</td>
                     <td className="px-3 py-2">{row.stiffness_ratio}</td>
                   </tr>
                 ))}

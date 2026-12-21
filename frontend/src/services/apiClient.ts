@@ -140,13 +140,20 @@ function createInitialLocalState(): Record<string, StructureDashboard> {
     validation_notes: r.v ? 'Pre-validated simulated baseline sample' : 'Awaiting engineer verification before retraining',
   }));
 
-  const ssbt1 = computeSSBTTransferLocal(stages1, 20, 0.045, 4.2, {
-    gamma_disp: 1.05,
-    gamma_strain: 1.04,
-    delta_disp_commissioning_mm: 0.35,
-    delta_strain_commissioning_ue: 18.0,
-    eta_boundary: 0.98,
-  });
+  const ssbt1 = computeSSBTTransferLocal(
+    stages1,
+    20,
+    0.045,
+    4.2,
+    {
+      gamma_disp: 1.05,
+      gamma_strain: 1.04,
+      delta_disp_commissioning_mm: 0.35,
+      delta_strain_commissioning_ue: 18.0,
+      eta_boundary: 0.98,
+    },
+    readings1
+  );
 
   const baseline1 = {
     id: 1,
@@ -509,7 +516,8 @@ export const shmApi = {
       dash.structure.thermal_ref_c,
       dash.structure.thermal_beta_disp,
       dash.structure.thermal_beta_strain,
-      params
+      params,
+      dash.sensor_readings
     );
     dash.baseline = {
       id: Date.now(),

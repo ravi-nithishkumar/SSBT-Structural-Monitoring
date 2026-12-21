@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   classifyHealthStatusLocal,
   computeExistingBaselineLocal,
+  computeMACScore,
   computeMaeRmse,
   computeSSBTTransferLocal,
   evaluateQuarantineLocal,
   normalizeThermal,
+  runFEMConvergenceSweep,
   runLocalSequencePredictor,
+  solve2DofFrameStiffness,
 } from '../services/ssbtMath.ts';
+import { computeRegressionMetrics } from '../services/recurrentEngine.ts';
 import type { ConstructionStage, SensorReading } from '../types/shm.ts';
 
 test('normalizeThermal compensates linear temperature delta', () => {
@@ -152,4 +156,39 @@ test('evaluateQuarantineLocal blocks unverified spikes as significant deviations
   const q = evaluateQuarantineLocal(readings, 5.0);
   assert.equal(q.length, 1);
   assert.equal(q[0].significant_deviation, true);
+});
+
+test('computeRegressionMetrics calculates exact MAE, RMSE, MAPE, and R2', () => {
+  const perfect = computeRegressionMetrics([2, 4, 6, 8], [2, 4, 6, 8]);
+  assert.equal(perfect.mae, 0);
+  assert.equal(perfect.rmse, 0);
+  assert.equal(perfect.r2_score, 1);
+
+  const partial = computeRegressionMetrics([2, 4, 6, 8], [2.5, 3.5, 6.5, 7.5]);
+  assert.equal(partial.mae, 0.5);
+  assert.equal(partial.rmse, 0.5);
+  assert.ok(partial.r2_score > 0.9 && partial.r2_score < 1);
+});
+
+test('computeMACScore, solve2DofFrameStiffness, and runFEMConvergenceSweep behave accurately', () => {
+  assert.equal(computeMACScore([1, 2, 3], [2, 4, 6]), 1);
+  assert.equal(computeMACScore([1, 0], [0, 1]), 0);
+
+  const dof = solve2DofFrameStiffness(100, 100, 10, 10);
+  assert.equal(dof.u1, 0.2);
+  assert.equal(dof.u2, 0.3);
+
+  const sweep = runFEMConvergenceSweep(32, 5.95, 5.79, [
+    {
+      id: 'C1',
+      type: 'Column',
+      label: 'Col 1',
+      nominal_ei: 1,
+      calibrated_ei: 0.95,
+      fem_disp_mm: 4.5,
+      measured_disp_mm: 4.7,
+    },
+  ]);
+  assert.equal(sweep.length, 9);
+  assert.ok(sweep.every((s) => s.combinedResidual >= 0));
 });

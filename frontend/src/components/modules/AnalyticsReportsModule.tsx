@@ -92,9 +92,9 @@ export const AnalyticsReportsModule: React.FC<{
 
         <SectionCard
           title="AI Prediction Performance (LSTM vs. GRU)"
-          subtitle="Computed MAE & RMSE across recorded model runs"
+          subtitle="Computed MAE, RMSE & R² across recorded model runs"
         >
-          <div className="h-64 w-full">
+          <div className="h-52 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={aiComparison}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -107,6 +107,30 @@ export const AnalyticsReportsModule: React.FC<{
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {ai_runs.length > 0 && (
+            <div className="mt-3 overflow-x-auto rounded border border-slate-800">
+              <table className="w-full text-left font-mono text-[11px]">
+                <thead className="bg-[#060d1a] text-slate-400">
+                  <tr>
+                    <th className="px-2.5 py-1.5">Model</th>
+                    <th className="px-2.5 py-1.5">MAE</th>
+                    <th className="px-2.5 py-1.5">RMSE</th>
+                    <th className="px-2.5 py-1.5">R²</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 text-slate-200">
+                  {ai_runs.slice(0, 4).map((r, i) => (
+                    <tr key={`${r.model_type}-${i}`}>
+                      <td className="px-2.5 py-1.5 text-cyan-300">{r.model_type}</td>
+                      <td className="px-2.5 py-1.5">{r.mae.toFixed(4)}</td>
+                      <td className="px-2.5 py-1.5">{r.rmse.toFixed(4)}</td>
+                      <td className="px-2.5 py-1.5">{r.r2_score !== undefined ? r.r2_score.toFixed(4) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </SectionCard>
       </div>
 

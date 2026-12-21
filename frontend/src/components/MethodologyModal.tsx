@@ -77,14 +77,20 @@ export const MethodologyModal: React.FC<{ open: boolean; onClose: () => void }> 
             <div className="space-y-2 rounded-lg border border-slate-800 bg-[#060d1a] p-4 font-mono text-xs text-slate-200">
               <p className="text-cyan-300">// Step 1: Linear Thermal Normalization relative to T_ref = 20°C</p>
               <p>δ̃_s = δ_s - β_δ · (T_s - T_ref),   ε̃_s = ε_s - β_ε · (T_s - T_ref)</p>
-              <p className="pt-2 text-cyan-300">// Step 2: Weighted Construction-Stage Baseline B_const</p>
-              <p>δ̃_cum = Σ w_s · δ̃_s,   ε̃_cum = Σ w_s · ε̃_s,   K̂_comp = (f_1,4 / f_1,FEM)²</p>
+              <p className="pt-2 text-cyan-300">// Step 2: Maturity &amp; FEM-Consistency Weighted Construction Baseline B_const</p>
+              <p>ϕ_s = 0.65 + 0.35 · (M_s / 100),   e_s = |δ_s - δ_FEM,s| / max(δ_FEM,s, 10⁻⁶)</p>
+              <p>w̃_s = w_base,s · ϕ_s · exp(-α_FEM · min(e_s, 1)),   w_s = w̃_s / Σ w̃_j</p>
+              <p>δ̃_cum = Σ w_s · δ̃_s,   ε̃_cum = Σ w_s · ε̃_s,   K̂_comp = (f_1,final / f_1,FEM)²</p>
               <p className="pt-2 text-cyan-300">// Step 3: Proposed SSBT Transfer Operator T(B_const) → B_service,0</p>
               <p>δ_0,op = γ_δ · δ̃_cum + Δδ_commissioning</p>
               <p>ε_0,op = γ_ε · ε̃_cum + Δε_commissioning</p>
-              <p>K_0,op = η_bc · K̂_comp,   f_0,op = f_1,4 · √η_bc</p>
+              <p>K_0,op = η_bc · K̂_comp,   f_0,op = f_1,final · √max(η_bc, 0.1)</p>
+              <p>C_SSBT = exp(-0.5 · |1 - η_bc|) · (1 - min(√mean(e_s²), 0.8))</p>
               <p className="pt-2 text-cyan-300">// Step 4: Existing Structures (Workflow B, without construction data)</p>
               <p>B_service,0 = ψ_insp · x_FEM + (1 - ψ_insp) · x̄_op[0:N_0]</p>
+              <p className="pt-2 text-cyan-300">// Step 5: Model Evaluation &amp; FEM Modal Assurance Criterion (MAC)</p>
+              <p>MAE = (1/n)Σ|y-ŷ|,   RMSE = √((1/n)Σ(y-ŷ)²),   R² = 1 - SS_res / SS_tot</p>
+              <p>MAC = (u_FEMᵀ · u_meas)² / (||u_FEM||² · ||u_meas||²)</p>
             </div>
           </div>
 

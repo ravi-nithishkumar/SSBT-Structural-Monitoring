@@ -1,5 +1,4 @@
 import type {
-  AIPredictionPoint,
   AIRunResult,
   BaselineRecord,
   ConstructionStage,
@@ -9,15 +8,26 @@ import type {
   HealthAlert,
   HealthCondition,
   HealthSummary,
+  HealthThresholds,
   ModelType,
   QuarantineReading,
+  SSBTStageBreakdown,
   SSBTTransferParams,
   SSBTTransferResult,
+  SSBTValidationBenchmark,
   SensorReading,
 } from '../types/shm';
+import { computeRegressionMetrics, trainRecurrentBPTT } from './recurrentEngine.ts';
 
 export const HEALTH_DISCLAIMER =
   'SIMULATED PROTOTYPE INDICATOR ONLY: Condition labels reflect mathematical deviation thresholds on simulated datasets and must NOT be interpreted as a real-world structural safety diagnosis.';
+
+export const DEFAULT_HEALTH_THRESHOLDS: HealthThresholds = {
+  warning_disp_pct: 10.0,
+  critical_disp_pct: 20.0,
+  warning_stiff_pct: -10.0,
+  critical_stiff_pct: -18.0,
+};
 
 export function normalizeThermal(
   displacementMm: number,
@@ -34,7 +44,76 @@ export function normalizeThermal(
   };
 }
 
-export function computeSSBTTransferLocal(
+export function computeSSBTValidationBenchmark(
+  stages: ConstructionStage[],
+  readings: SensorReading[],
+  ssbtOpDispMm: number,
+  thermalRefC: number,
+  betaDisp: number,
+  betaStrain: number,
+  params: SSBTTransferParams
+): SSBTValidationBenchmark {
+  const ordered = [...stages].sort((a, b) => a.stage_order - b.stage_order);
+  const finalStage = ordered[ordered.length - 1];
+  const femNominalDisp = finalStage ? finalStage.fem_displacement_mm : ssbtOpDispMm;
+
+  // Healthy commissioning window (first up to 4 validated operational samples)
+  const validOps = readings.filter((r) => Boolean(r.validated));
+  const commWindow = (validOps.length >= 3 ? validOps : readings).slice(0, 4);
+  const commMean =
+    commWindow.length > 0
+      ? commWindow.reduce((acc, r) => acc + r.displacement_mm, 0) / commWindow.length
+      : ssbtOpDispMm;
+
+  // Conventional OMA-Only Baseline uses only the very first operational reading (no construction prior, no thermal norm)
+  const omaDisp = readings.length > 0 ? readings[0].displacement_mm : ssbtOpDispMm;
+
+  const ssbtErr = Math.abs(ssbtOpDispMm - commMean);
+  const omaErr = Math.abs(omaDisp - commMean);
+  const femErr = Math.abs(femNominalDisp - commMean);
+
+  // Thermal variance reduction across stages (raw vs thermally normalized relative to FEM trend)
+  const rawRes = ordered.map((s) => Math.abs(s.displacement_mm - s.fem_displacement_mm));
+  const normRes = ordered.map((s) => {
+    const n = normalizeThermal(s.displacement_mm, s.strain_ue, s.temperature_c, thermalRefC, betaDisp, betaStrain);
+    return Math.abs(n.dispNormMm - s.fem_displacement_mm);
+  });
+  const meanRawRes = rawRes.reduce((a, b) => a + b, 0) / Math.max(rawRes.length, 1);
+  const meanNormRes = normRes.reduce((a, b) => a + b, 0) / Math.max(normRes.length, 1);
+  const thermalReduction =
+    meanRawRes > 1e-6 ? Math.max(-25, Math.min(100, ((meanRawRes - meanNormRes) / meanRawRes) * 100)) : 0;
+
+  // Sensitivity sweep over eta_boundary in [0.88, 1.08]
+  const sweepEtas = [0.88, 0.92, 0.95, 0.98, 1.0, 1.04, 1.08];
+  const sensitivity_sweep = sweepEtas.map((eta) => {
+    const res = computeSSBTTransferCore(stages, thermalRefC, betaDisp, betaStrain, {
+      ...params,
+      eta_boundary: eta,
+    });
+    return {
+      eta_boundary: eta,
+      op_disp_mm: res.op_disp_mm,
+      transfer_confidence: res.transfer_confidence,
+    };
+  });
+
+  return {
+    ssbt_baseline_disp_mm: Number(ssbtOpDispMm.toFixed(4)),
+    oma_only_baseline_disp_mm: Number(omaDisp.toFixed(4)),
+    fem_nominal_baseline_disp_mm: Number(femNominalDisp.toFixed(4)),
+    commissioning_window_mean_mm: Number(commMean.toFixed(4)),
+    ssbt_init_error_mm: Number(ssbtErr.toFixed(4)),
+    oma_init_error_mm: Number(omaErr.toFixed(4)),
+    fem_init_error_mm: Number(femErr.toFixed(4)),
+    ssbt_init_error_pct: Number(((ssbtErr / Math.max(commMean, 1e-6)) * 100).toFixed(2)),
+    oma_init_error_pct: Number(((omaErr / Math.max(commMean, 1e-6)) * 100).toFixed(2)),
+    fem_init_error_pct: Number(((femErr / Math.max(commMean, 1e-6)) * 100).toFixed(2)),
+    thermal_variance_reduction_pct: Number(thermalReduction.toFixed(2)),
+    sensitivity_sweep,
+  };
+}
+
+function computeSSBTTransferCore(
   stages: ConstructionStage[],
   thermalRefC: number,
   betaDisp: number,
@@ -45,15 +124,25 @@ export function computeSSBTTransferLocal(
     throw new Error('At least one construction stage record is required for SSBT transfer.');
   }
   const ordered = [...stages].sort((a, b) => a.stage_order - b.stage_order);
-  const rawTotal = ordered.reduce((acc, s) => acc + Number(s.confidence_weight || 0.25), 0);
-  const totalWeight = rawTotal > 0 ? rawTotal : ordered.length;
+  const alphaFem = params.fem_penalty_alpha ?? 1.5;
+
+  // Maturity- and FEM-consistency-weighted prior coefficients
+  const effectiveWeights = ordered.map((s) => {
+    const baseW = Math.max(Number(s.confidence_weight || 0.25), 0.01);
+    const maturityFactor = 0.65 + 0.35 * (Math.min(100, Math.max(0, s.concrete_maturity_pct ?? 100)) / 100);
+    const femD = Math.max(s.fem_displacement_mm, 1e-6);
+    const relErr = Math.abs(s.displacement_mm - femD) / femD;
+    return baseW * maturityFactor * Math.exp(-alphaFem * Math.min(relErr, 1.0));
+  });
+
+  const totalWeight = effectiveWeights.reduce((a, b) => a + b, 0) || ordered.length;
 
   let weightedDisp = 0;
   let weightedStrain = 0;
   const sqFemErrors: number[] = [];
 
-  const stage_breakdown = ordered.map((s) => {
-    const w = Number(s.confidence_weight || 0.25) / totalWeight;
+  const stage_breakdown: SSBTStageBreakdown[] = ordered.map((s, idx) => {
+    const w = effectiveWeights[idx] / totalWeight;
     const norm = normalizeThermal(
       s.displacement_mm,
       s.strain_ue,
@@ -64,8 +153,11 @@ export function computeSSBTTransferLocal(
     );
     weightedDisp += w * norm.dispNormMm;
     weightedStrain += w * norm.strainNormUe;
+
     const femD = Math.max(s.fem_displacement_mm, 1e-6);
-    sqFemErrors.push(((s.displacement_mm - femD) / femD) ** 2);
+    const relErr = (s.displacement_mm - femD) / femD;
+    sqFemErrors.push(relErr ** 2);
+    const maturityFactor = 0.65 + 0.35 * (Math.min(100, Math.max(0, s.concrete_maturity_pct ?? 100)) / 100);
 
     return {
       stage_order: s.stage_order,
@@ -74,6 +166,8 @@ export function computeSSBTTransferLocal(
       thermal_norm_disp_mm: norm.dispNormMm,
       raw_strain_ue: s.strain_ue,
       thermal_norm_strain_ue: norm.strainNormUe,
+      maturity_factor: Number(maturityFactor.toFixed(3)),
+      fem_disp_error_pct: Number((Math.abs(relErr) * 100).toFixed(2)),
       weight_norm: Number(w.toFixed(4)),
       stiffness_ratio: Number(((s.vibration_hz / Math.max(s.fem_frequency_hz, 1e-6)) ** 2).toFixed(4)),
     };
@@ -105,6 +199,30 @@ export function computeSSBTTransferLocal(
     transfer_confidence: Number(transferConfidence.toFixed(4)),
     nrmse_fem: Number(nrmseFem.toFixed(4)),
     stage_breakdown,
+  };
+}
+
+export function computeSSBTTransferLocal(
+  stages: ConstructionStage[],
+  thermalRefC: number,
+  betaDisp: number,
+  betaStrain: number,
+  params: SSBTTransferParams,
+  readings: SensorReading[] = []
+): SSBTTransferResult {
+  const core = computeSSBTTransferCore(stages, thermalRefC, betaDisp, betaStrain, params);
+  const validation_benchmark = computeSSBTValidationBenchmark(
+    stages,
+    readings,
+    core.op_disp_mm,
+    thermalRefC,
+    betaDisp,
+    betaStrain,
+    params
+  );
+  return {
+    ...core,
+    validation_benchmark,
   };
 }
 
@@ -170,17 +288,23 @@ export function computeDeviationsLocal(
 
 export function classifyHealthStatusLocal(
   dispDeviationPct: number,
-  stiffnessChangePct: number
+  stiffnessChangePct: number,
+  thresholds: HealthThresholds = DEFAULT_HEALTH_THRESHOLDS
 ): HealthCondition {
   const absDisp = Math.abs(dispDeviationPct);
-  if (absDisp >= 20 || stiffnessChangePct <= -18) return 'Critical';
-  if (absDisp >= 10 || stiffnessChangePct <= -10) return 'Warning';
+  if (absDisp >= thresholds.critical_disp_pct || stiffnessChangePct <= thresholds.critical_stiff_pct) {
+    return 'Critical';
+  }
+  if (absDisp >= thresholds.warning_disp_pct || stiffnessChangePct <= thresholds.warning_stiff_pct) {
+    return 'Warning';
+  }
   return 'Normal';
 }
 
 export function summarizeHealthLocal(
   deviations: DeviationPoint[],
-  alerts: HealthAlert[]
+  alerts: HealthAlert[],
+  thresholds: HealthThresholds = DEFAULT_HEALTH_THRESHOLDS
 ): HealthSummary {
   const activeAlertsCount = alerts.filter((a) => !a.acknowledged).length;
   if (deviations.length === 0) {
@@ -195,13 +319,41 @@ export function summarizeHealthLocal(
   }
   const latest = deviations[deviations.length - 1];
   return {
-    condition: classifyHealthStatusLocal(latest.disp_deviation_pct, latest.stiffness_change_pct),
+    condition: classifyHealthStatusLocal(latest.disp_deviation_pct, latest.stiffness_change_pct, thresholds),
     latest_disp_deviation_pct: latest.disp_deviation_pct,
     latest_strain_deviation_pct: latest.strain_deviation_pct,
     latest_stiffness_change_pct: latest.stiffness_change_pct,
     active_alerts_count: activeAlertsCount,
     disclaimer: HEALTH_DISCLAIMER,
   };
+}
+
+/** Compute Modal Assurance Criterion (MAC) in [0, 1] between two response vectors */
+export function computeMACScore(vecA: number[], vecB: number[]): number {
+  if (vecA.length === 0 || vecA.length !== vecB.length) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < vecA.length; i++) {
+    dot += vecA[i] * vecB[i];
+    normA += vecA[i] * vecA[i];
+    normB += vecB[i] * vecB[i];
+  }
+  const denom = normA * normB;
+  if (denom <= 1e-12) return 0;
+  return Number(Math.max(0, Math.min(1, (dot * dot) / denom)).toFixed(4));
+}
+
+/** Solve 2-DOF lateral frame stiffness K * u = F for FEM educational verification */
+export function solve2DofFrameStiffness(k1: number, k2: number, f1: number, f2: number): { u1: number; u2: number } {
+  const k11 = k1 + k2;
+  const k12 = -k2;
+  const k22 = k2;
+  const det = k11 * k22 - k12 * k12;
+  if (Math.abs(det) < 1e-9) return { u1: 0, u2: 0 };
+  const u1 = (k22 * f1 - k12 * f2) / det;
+  const u2 = (-k12 * f1 + k11 * f2) / det;
+  return { u1: Number(u1.toFixed(4)), u2: Number(u2.toFixed(4)) };
 }
 
 export function evaluateFEMLocal(
@@ -230,14 +382,15 @@ export function evaluateFEMLocal(
 
   const meanDispErr =
     evalMembers.reduce((acc, m) => acc + (m.displacement_error_pct || 0), 0) / Math.max(evalMembers.length, 1);
-  const worstDeg = evalMembers.reduce(
-    (minVal, m) => Math.min(minVal, m.stiffness_degradation_pct || 0),
-    0
-  );
+  const worstDeg = evalMembers.reduce((minVal, m) => Math.min(minVal, m.stiffness_degradation_pct || 0), 0);
+
+  const femVec = evalMembers.map((m) => m.calibrated_fem_disp_mm || 0);
+  const measVec = evalMembers.map((m) => m.measured_disp_mm || 0);
+  const macScore = computeMACScore(femVec, measVec);
 
   return {
     structure_id: structureId,
-    solver_label: 'Simulated Elastic Frame Approximation',
+    solver_label: 'Simulated Elastic Frame + MAC Calibration',
     youngs_modulus_gpa: youngsModulusGpa,
     effective_modulus_gpa: Number((youngsModulusGpa * calibratedEFactor).toFixed(3)),
     calibrated_e_factor: calibratedEFactor,
@@ -247,33 +400,36 @@ export function evaluateFEMLocal(
     modal_frequency_error_pct: Number(freqErr.toFixed(2)),
     mean_disp_error_pct: Number(meanDispErr.toFixed(2)),
     worst_stiffness_degradation_pct: Number(worstDeg.toFixed(2)),
+    mac_score: macScore,
     members: evalMembers,
     is_simulated_fem: true,
     updated_at: new Date().toISOString(),
   };
 }
 
-export function computeMaeRmse(actual: number[], predicted: number[]): { mae: number; rmse: number } {
-  if (actual.length === 0 || actual.length !== predicted.length) {
-    return { mae: 0, rmse: 0 };
-  }
-  let sumAbs = 0;
-  let sumSq = 0;
-  for (let i = 0; i < actual.length; i++) {
-    const err = actual[i] - predicted[i];
-    sumAbs += Math.abs(err);
-    sumSq += err * err;
-  }
-  return {
-    mae: Number((sumAbs / actual.length).toFixed(4)),
-    rmse: Number(Math.sqrt(sumSq / actual.length).toFixed(4)),
-  };
+export function runFEMConvergenceSweep(
+  youngsModulusGpa: number,
+  mode1FemHz: number,
+  mode1MeasuredHz: number,
+  members: FEMMember[]
+) {
+  const factors = [0.76, 0.80, 0.84, 0.88, 0.92, 0.96, 1.0, 1.04, 1.08];
+  return factors.map((alpha) => {
+    const res = evaluateFEMLocal('sweep', youngsModulusGpa, alpha, mode1FemHz, mode1MeasuredHz, members);
+    return {
+      alpha,
+      freqErrorPct: res.modal_frequency_error_pct,
+      dispErrorPct: res.mean_disp_error_pct,
+      combinedResidual: Number(((res.modal_frequency_error_pct + res.mean_disp_error_pct) / 2).toFixed(2)),
+    };
+  });
 }
 
-/**
- * Browser-side sequence predictor (used ONLY when FastAPI TensorFlow backend is offline).
- * Explicitly labeled `browser_autoregressive_sandbox` so it never pretends to be TensorFlow.
- */
+export function computeMaeRmse(actual: number[], predicted: number[]): { mae: number; rmse: number } {
+  const m = computeRegressionMetrics(actual, predicted);
+  return { mae: m.mae, rmse: m.rmse };
+}
+
 export function runLocalSequencePredictor(
   structureId: string,
   readings: SensorReading[],
@@ -282,74 +438,7 @@ export function runLocalSequencePredictor(
   hiddenUnits: number,
   epochs: number
 ): AIRunResult {
-  const validated = readings.filter((r) => Boolean(r.validated));
-  if (validated.length < seqLength + 2) {
-    throw new Error(`At least ${seqLength + 2} validated readings are required (found ${validated.length}).`);
-  }
-
-  const decay = modelType === 'LSTM' ? 0.72 : 0.64;
-  const weights: number[] = [];
-  let wSum = 0;
-  for (let i = 0; i < seqLength; i++) {
-    const w = decay ** (seqLength - 1 - i);
-    weights.push(w);
-    wSum += w;
-  }
-  const normWeights = weights.map((w) => w / wSum);
-
-  const actuals: number[] = [];
-  const preds: number[] = [];
-  const points: AIPredictionPoint[] = [];
-
-  for (let i = seqLength; i < validated.length; i++) {
-    let basePred = 0;
-    let drift = 0;
-    for (let j = 0; j < seqLength; j++) {
-      basePred += normWeights[j] * validated[i - seqLength + j].displacement_mm;
-    }
-    if (seqLength >= 2) {
-      const recentDiff = validated[i - 1].displacement_mm - validated[i - 2].displacement_mm;
-      drift = (modelType === 'LSTM' ? 0.55 : 0.48) * recentDiff;
-    }
-    const predVal = Number((basePred + drift).toFixed(4));
-    const actVal = Number(validated[i].displacement_mm.toFixed(4));
-    const err = Number((actVal - predVal).toFixed(4));
-
-    actuals.push(actVal);
-    preds.push(predVal);
-    points.push({
-      step: i - seqLength + 1,
-      timestamp_utc: validated[i].timestamp_utc,
-      actual_mm: actVal,
-      predicted_mm: predVal,
-      error_mm: err,
-      abs_error_mm: Number(Math.abs(err).toFixed(4)),
-    });
-  }
-
-  const { mae, rmse } = computeMaeRmse(actuals, preds);
-  let nextForecast = 0;
-  for (let j = 0; j < seqLength; j++) {
-    nextForecast += normWeights[j] * validated[validated.length - seqLength + j].displacement_mm;
-  }
-  const lastDiff =
-    validated[validated.length - 1].displacement_mm - validated[validated.length - 2].displacement_mm;
-  nextForecast += (modelType === 'LSTM' ? 0.55 : 0.48) * lastDiff;
-
-  return {
-    structure_id: structureId,
-    model_type: modelType,
-    engine_mode: 'browser_autoregressive_sandbox',
-    seq_length: seqLength,
-    hidden_units: hiddenUnits,
-    epochs,
-    mae,
-    rmse,
-    sample_count: points.length,
-    next_step_forecast_mm: Number(nextForecast.toFixed(4)),
-    predictions: points,
-    created_at: new Date().toISOString(),
-  };
+  return trainRecurrentBPTT(structureId, readings, modelType, seqLength, hiddenUnits, epochs);
 }
 
 export function evaluateQuarantineLocal(
@@ -363,8 +452,7 @@ export function evaluateQuarantineLocal(
   let std = Math.max(0.05 * baselineDispMm, 0.1);
   if (validated.length >= 3) {
     mean = validated.reduce((a, r) => a + r.displacement_mm, 0) / validated.length;
-    const variance =
-      validated.reduce((a, r) => a + (r.displacement_mm - mean) ** 2, 0) / validated.length;
+    const variance = validated.reduce((a, r) => a + (r.displacement_mm - mean) ** 2, 0) / validated.length;
     std = Math.max(Math.sqrt(variance), 0.05);
   }
 
