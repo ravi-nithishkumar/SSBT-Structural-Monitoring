@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  getAppBaseUrl,
+  getAuthConfigStatus,
+  getAuthRedirectUrl,
   getCurrentSession,
   getUserProfile,
   isAuthConfigured,
@@ -14,24 +17,33 @@ import {
 import { getAuthHeaders, setAuthTokenProvider } from '../services/apiClient.ts';
 
 test('authService fails closed across email, signup, reset, and all 4 OAuth providers when unconfigured', async () => {
+  const status = getAuthConfigStatus();
+  assert.equal(status.configured, false);
+  assert.ok(status.missingKeys.includes('VITE_SUPABASE_URL'));
+  assert.ok(status.missingKeys.includes('VITE_SUPABASE_ANON_KEY'));
+  assert.ok(status.message?.includes('VITE_SUPABASE_URL'));
   assert.equal(isAuthConfigured(), false);
   assert.equal(await getCurrentSession(), null);
 
   const loginRes = await signInWithPassword('test@example.com', 'not-a-real-password');
   assert.equal(loginRes.session, null);
-  assert.ok(loginRes.error?.toLowerCase().includes('not configured'));
+  assert.ok(loginRes.error?.toLowerCase().includes('missing or invalid'));
 
   const signUpRes = await signUpWithPassword('test@example.com', 'StrongPass123!', 'Test User');
   assert.equal(signUpRes.session, null);
-  assert.ok(signUpRes.error?.toLowerCase().includes('not configured'));
+  assert.ok(signUpRes.error?.toLowerCase().includes('missing or invalid'));
 
   const resetRes = await requestPasswordReset('test@example.com');
-  assert.ok(resetRes.error?.toLowerCase().includes('not configured'));
+  assert.ok(resetRes.error?.toLowerCase().includes('missing or invalid'));
 
   for (const provider of ['google', 'github', 'azure', 'apple'] as const) {
     const oauthRes = await signInWithOAuthProvider(provider);
-    assert.ok(oauthRes.error?.toLowerCase().includes('not configured'));
+    assert.ok(oauthRes.error?.toLowerCase().includes('missing or invalid'));
   }
+
+  // Callback URL helpers handle missing window safely in Node test environment
+  assert.equal(getAppBaseUrl(), '');
+  assert.equal(getAuthRedirectUrl(), '');
 });
 
 test('getUserProfile extracts name, email, and avatar across OAuth provider metadata', () => {

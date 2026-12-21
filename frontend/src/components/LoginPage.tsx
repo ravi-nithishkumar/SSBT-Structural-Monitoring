@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import {
   type OAuthProviderId,
-  isAuthConfigured,
+  getAuthConfigStatus,
   parseAuthRedirectError,
   requestPasswordReset,
   signInWithOAuthProvider,
@@ -83,7 +83,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
 
-  const configured = isAuthConfigured();
+  const authConfig = getAuthConfigStatus();
+  const configured = authConfig.configured;
 
   useEffect(() => {
     setMode(initialMode);
@@ -268,11 +269,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 Authentication Provider Not Configured
               </div>
-              No fake logins or hardcoded passwords exist. Set{' '}
-              <code className="font-mono text-amber-100">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono text-amber-100">VITE_SUPABASE_ANON_KEY</code> (see{' '}
-              <code className="font-mono text-amber-100">docs/AUTH_SETUP.md</code>) to enable real Google, GitHub,
-              Microsoft, Apple, and Email authentication.
+              {authConfig.message}
+              <div className="mt-1.5 text-[11px] text-amber-100/90">
+                Missing:{' '}
+                <code className="font-mono text-amber-100">{authConfig.missingKeys.join(', ')}</code>. See{' '}
+                <code className="font-mono text-amber-100">docs/AUTH_SETUP.md</code> for the exact Google Cloud &amp;
+                Supabase setup steps. No fake login bypass is enabled.
+              </div>
             </div>
           )}
 

@@ -8,6 +8,15 @@ import {
 
 export type OAuthProviderId = 'google' | 'github' | 'azure' | 'apple';
 
+export interface AuthConfigStatus {
+  configured: boolean;
+  hasUrl: boolean;
+  validUrl: boolean;
+  hasAnonKey: boolean;
+  missingKeys: string[];
+  message: string | null;
+}
+
 export interface UserProfile {
   fullName: string;
   email: string;
@@ -19,13 +28,57 @@ const env = (import.meta as unknown as { env?: Record<string, string | undefined
 const SUPABASE_URL = (env.VITE_SUPABASE_URL || '').trim();
 const SUPABASE_ANON_KEY = (env.VITE_SUPABASE_ANON_KEY || '').trim();
 
-export function isAuthConfigured(): boolean {
-  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_URL.startsWith('https://'));
+function isPlaceholder(value: string): boolean {
+  const lower = value.toLowerCase();
+  return !value || lower.includes('your_project_id') || lower.includes('your_supabase_anon');
 }
 
+export function getAuthConfigStatus(): AuthConfigStatus {
+  const hasUrl = !isPlaceholder(SUPABASE_URL);
+  const validUrl =
+    hasUrl &&
+    (SUPABASE_URL.startsWith('https://') || SUPABASE_URL.startsWith('http://localhost')) &&
+    !SUPABASE_URL.endsWith(' ');
+  const hasAnonKey = !isPlaceholder(SUPABASE_ANON_KEY) && SUPABASE_ANON_KEY.length >= 20;
+
+  const missingKeys: string[] = [];
+  if (!hasUrl || !validUrl) missingKeys.push('VITE_SUPABASE_URL');
+  if (!hasAnonKey) missingKeys.push('VITE_SUPABASE_ANON_KEY');
+
+  const configured = missingKeys.length === 0;
+  let message: string | null = null;
+  if (!configured) {
+    message = `Missing or invalid Supabase environment variable(s): ${missingKeys.join(', ')}. Configure them in frontend/.env.local (local dev) or GitHub Actions Secrets (deployment) and rebuild.`;
+  }
+
+  return { configured, hasUrl, validUrl, hasAnonKey, missingKeys, message };
+}
+
+export function isAuthConfigured(): boolean {
+  return getAuthConfigStatus().configured;
+}
+
+/**
+ * Returns the app's base URL (preserving GitHub Pages subpath such as
+ * /SSBT-Structural-Monitoring/) without any trailing /auth/callback segment.
+ */
+export function getAppBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const cleanedPath = window.location.pathname
+    .replace(/\/auth\/callback\/?$/, '/')
+    .replace(/\/index\.html$/, '/');
+  const normalizedPath = cleanedPath.endsWith('/') ? cleanedPath : `${cleanedPath}/`;
+  return `${window.location.origin}${normalizedPath}`;
+}
+
+/**
+ * Returns the OAuth callback URL matching this project's routing structure:
+ * - Localhost: http://localhost:5173/auth/callback
+ * - GitHub Pages: https://ravi-nithishkumar.github.io/SSBT-Structural-Monitoring/auth/callback
+ */
 export function getAuthRedirectUrl(): string {
   if (typeof window === 'undefined') return '';
-  return `${window.location.origin}${window.location.pathname}`;
+  return `${getAppBaseUrl()}auth/callback`;
 }
 
 export function getUserProfile(user: User | null | undefined): UserProfile {
@@ -76,7 +129,7 @@ export function parseAuthRedirectError(): string | null {
 
   // Clean error params from the address bar so reloads don't repeat stale alerts
   if (window.history && window.history.replaceState) {
-    window.history.replaceState({}, document.title, getAuthRedirectUrl());
+    window.history.replaceState({}, document.title, getAppBaseUrl());
   }
 
   if (errCode === 'access_denied') {
@@ -103,9 +156,33 @@ function getClient(): SupabaseClient | null {
   return cachedClient;
 }
 
+/**
+ * Handles returning from an OAuth callback URL (/auth/callback?code=...).
+ * Exchanges the PKCE authorization code if present, cleans up the URL bar,
+ * and returns the active Supabase session.
+ */
 export async function getCurrentSession(): Promise<Session | null> {
   const client = getClient();
   if (!client) return null;
+
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    if (code) {
+      const { data, error } = await client.auth.exchangeCodeForSession(code);
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, getAppBaseUrl());
+      }
+      if (!error && data.session) {
+        return data.session;
+      }
+    } else if (window.location.pathname.endsWith('/auth/callback')) {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, getAppBaseUrl());
+      }
+    }
+  }
+
   const { data, error } = await client.auth.getSession();
   if (error) return null;
   return data.session;
@@ -119,11 +196,11 @@ export async function getAccessToken(): Promise<string | null> {
 export async function signInWithOAuthProvider(
   provider: OAuthProviderId
 ): Promise<{ error: string | null }> {
+  const status = getAuthConfigStatus();
   const client = getClient();
-  if (!client) {
+  if (!client || !status.configured) {
     return {
-      error:
-        'Authentication provider is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable OAuth sign-in.',
+      error: status.message || 'Authentication provider is not configured.',
     };
   }
 
@@ -138,7 +215,7 @@ export async function signInWithOAuthProvider(
     options.scopes = 'email profile openid';
   }
   if (provider === 'google') {
-    options.queryParams = { prompt: 'select_account' };
+    options.queryParams = { prompt: 'select_account', access_type: 'offline' };
   }
 
   const { error } = await client.auth.signInWithOAuth({
@@ -156,12 +233,12 @@ export async function signInWithPassword(
   email: string,
   password: string
 ): Promise<{ session: Session | null; error: string | null }> {
+  const status = getAuthConfigStatus();
   const client = getClient();
-  if (!client) {
+  if (!client || !status.configured) {
     return {
       session: null,
-      error:
-        'Authentication provider is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables.',
+      error: status.message || 'Authentication provider is not configured.',
     };
   }
 
@@ -186,13 +263,13 @@ export async function signUpWithPassword(
   password: string,
   fullName: string
 ): Promise<{ needsEmailVerification: boolean; session: Session | null; error: string | null }> {
+  const status = getAuthConfigStatus();
   const client = getClient();
-  if (!client) {
+  if (!client || !status.configured) {
     return {
       needsEmailVerification: false,
       session: null,
-      error:
-        'Authentication provider is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables.',
+      error: status.message || 'Authentication provider is not configured.',
     };
   }
 
@@ -229,11 +306,11 @@ export async function signUpWithPassword(
 }
 
 export async function requestPasswordReset(email: string): Promise<{ error: string | null }> {
+  const status = getAuthConfigStatus();
   const client = getClient();
-  if (!client) {
+  if (!client || !status.configured) {
     return {
-      error:
-        'Authentication provider is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY environment variables.',
+      error: status.message || 'Authentication provider is not configured.',
     };
   }
   const trimmedEmail = email.trim();
@@ -242,7 +319,7 @@ export async function requestPasswordReset(email: string): Promise<{ error: stri
   }
 
   const { error } = await client.auth.resetPasswordForEmail(trimmedEmail, {
-    redirectTo: getAuthRedirectUrl(),
+    redirectTo: getAppBaseUrl(),
   });
   if (error) {
     return { error: error.message || 'Unable to send password reset email.' };

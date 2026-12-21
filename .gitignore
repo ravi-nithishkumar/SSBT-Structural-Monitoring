@@ -17,6 +17,7 @@ dist/
 # Secrets, Credentials & Environment Files
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *secret*
