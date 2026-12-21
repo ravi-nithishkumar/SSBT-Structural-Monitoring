@@ -24,9 +24,12 @@ export interface UserProfile {
   provider: string;
 }
 
-const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-const SUPABASE_URL = (env.VITE_SUPABASE_URL || '').trim();
-const SUPABASE_ANON_KEY = (env.VITE_SUPABASE_ANON_KEY || '').trim();
+const SUPABASE_URL = (
+  typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_SUPABASE_URL ?? '' : ''
+).trim();
+const SUPABASE_ANON_KEY = (
+  typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_SUPABASE_ANON_KEY ?? '' : ''
+).trim();
 
 function isPlaceholder(value: string): boolean {
   const lower = value.toLowerCase();

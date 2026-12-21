@@ -169,7 +169,9 @@ export async function exportDashboardPdf(
 
   if (backendMode === 'fastapi_sqlite') {
     try {
-      const apiBase = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
+      const apiBase = (
+        typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env.VITE_API_BASE_URL ?? '' : ''
+      ).replace(/\/$/, '');
       const authHeaders = await getAuthHeaders();
       const res = await fetch(`${apiBase}/api/structures/${structure.id}/reports/pdf`, {
         headers: authHeaders,

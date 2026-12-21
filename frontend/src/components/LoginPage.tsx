@@ -309,7 +309,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
                       key={provider.id}
                       type="button"
                       onClick={() => handleOAuthSignIn(provider.id)}
-                      disabled={isBusy || !configured}
+                      disabled={isBusy}
                       className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-700 bg-[#060d1a] px-4 py-2.5 text-xs font-medium text-slate-100 transition hover:border-cyan-500/60 hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {isLoading ? (
@@ -445,7 +445,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
 
             <button
               type="submit"
-              disabled={isBusy || !configured}
+              disabled={isBusy}
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-cyan-500/15 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting ? (
