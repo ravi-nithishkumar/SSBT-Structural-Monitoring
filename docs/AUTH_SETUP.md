@@ -138,9 +138,10 @@ None of these providers are active until enabled and configured in Supabase:
 ---
 
 ## Verification Checklist
-- [ ] Unconfigured build shows **"Setup Required"** and disables login buttons (never claims "Google login ready").
+- [ ] Run `supabase/migrations/001_profiles_rls.sql` in **Supabase Dashboard → SQL Editor** to create `public.profiles` with strict Row Level Security (`auth.uid() = id`).
+- [ ] Unconfigured build shows **"Setup Required"** and clear missing-variable diagnostics (never claims "Google login ready").
 - [ ] After configuring env vars + Google provider, clicking **Continue with Google** opens Google's real account selection screen.
 - [ ] Returning to `/auth/callback?code=...` exchanges the PKCE code, persists the session, cleans the URL bar, and opens the SSBT dashboard.
 - [ ] Cancelling Google consent shows a clear cancellation message and stays on the login page.
-- [ ] Refreshing the dashboard preserves the authenticated session and displays the user's Google name, email, and avatar.
+- [ ] Refreshing the dashboard preserves the authenticated session and displays the user's Google name, email, and avatar in both sidebar and Account Menu.
 - [ ] Clicking **Sign Out** clears the session and immediately protects all dashboard routes again.

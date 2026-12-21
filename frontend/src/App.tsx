@@ -41,6 +41,7 @@ import {
   getAccessToken,
   getCurrentSession,
   getUserProfile,
+  navigateAuthRoute,
   signOutUser,
   subscribeAuthChanges,
 } from './services/authService';
@@ -74,6 +75,7 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [docsOpen, setDocsOpen] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState<boolean>(false);
 
   useEffect(() => {
     setAuthTokenProvider(() => getAccessToken());
@@ -112,7 +114,9 @@ export default function App() {
     setStructures([]);
     setDashboard(null);
     setShowLanding(false);
+    setAccountMenuOpen(false);
     setActiveTab('overview');
+    navigateAuthRoute('signin');
   }, []);
 
   const loadData = useCallback(async (targetId: string) => {
@@ -366,13 +370,48 @@ export default function App() {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              onClick={handleSignOut}
-              className="flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-900/45"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                aria-label="Open account menu"
+                aria-expanded={accountMenuOpen}
+                className="flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0a1628] px-2 py-1 text-xs text-slate-200 transition hover:border-cyan-500/50"
+              >
+                {userProfile.avatarUrl ? (
+                  <img
+                    src={userProfile.avatarUrl}
+                    alt={userProfile.fullName}
+                    referrerPolicy="no-referrer"
+                    className="h-6 w-6 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20 text-[10px] font-bold text-emerald-300">
+                    {userInitials}
+                  </span>
+                )}
+                <span className="hidden max-w-[120px] truncate md:inline">{userProfile.fullName}</span>
+              </button>
+              {accountMenuOpen && (
+                <div className="absolute right-0 z-50 mt-2 w-60 rounded-xl border border-slate-700 bg-[#0a1628] p-3 shadow-2xl">
+                  <div className="border-b border-slate-800 pb-2.5">
+                    <div className="truncate text-xs font-semibold text-white">{userProfile.fullName}</div>
+                    <div className="truncate text-[11px] text-slate-400">{userProfile.email}</div>
+                    <div className="mt-1 inline-flex rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[9px] text-cyan-300 uppercase">
+                      Provider: {userProfile.provider}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-900/45"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

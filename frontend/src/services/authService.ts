@@ -65,13 +65,56 @@ export function isAuthConfigured(): boolean {
  * Returns the app's base URL (preserving GitHub Pages subpath such as
  * /SSBT-Structural-Monitoring/) without any trailing /auth/callback segment.
  */
+export function getAppBasePath(): string {
+  if (typeof window === 'undefined') return '/';
+  const cleanedPath = window.location.pathname
+    .replace(/\/(login|signup|forgot-password|reset-password|auth\/callback)\/?$/, '/')
+    .replace(/\/index\.html$/, '/');
+  return cleanedPath.endsWith('/') ? cleanedPath : `${cleanedPath}/`;
+}
+
 export function getAppBaseUrl(): string {
   if (typeof window === 'undefined') return '';
-  const cleanedPath = window.location.pathname
-    .replace(/\/auth\/callback\/?$/, '/')
-    .replace(/\/index\.html$/, '/');
-  const normalizedPath = cleanedPath.endsWith('/') ? cleanedPath : `${cleanedPath}/`;
-  return `${window.location.origin}${normalizedPath}`;
+  return `${window.location.origin}${getAppBasePath()}`;
+}
+
+export function getAuthRouteFromPath(): 'signin' | 'signup' | 'forgot' | 'recovery' | 'dashboard' {
+  if (typeof window === 'undefined') return 'signin';
+  const p = window.location.pathname;
+  if (p.endsWith('/signup') || p.endsWith('/signup/')) return 'signup';
+  if (p.endsWith('/forgot-password') || p.endsWith('/forgot-password/')) return 'forgot';
+  if (p.endsWith('/reset-password') || p.endsWith('/reset-password/')) return 'recovery';
+  if (p.endsWith('/login') || p.endsWith('/login/')) return 'signin';
+  return 'dashboard';
+}
+
+export function navigateAuthRoute(route: 'signin' | 'signup' | 'forgot' | 'recovery' | 'dashboard'): void {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  const base = getAppBasePath();
+  const suffix =
+    route === 'signin'
+      ? 'login'
+      : route === 'signup'
+      ? 'signup'
+      : route === 'forgot'
+      ? 'forgot-password'
+      : route === 'recovery'
+      ? 'reset-password'
+      : '';
+  window.history.replaceState({}, document.title, `${base}${suffix}`);
+}
+
+export function computePasswordStrength(password: string): {
+  score: 0 | 1 | 2 | 3 | 4;
+  label: string;
+} {
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score += 1;
+  if (/\d/.test(password)) score += 1;
+  if (/[^A-Za-z0-9]/.test(password)) score += 1;
+  const labels = ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'] as const;
+  return { score: score as 0 | 1 | 2 | 3 | 4, label: labels[score] };
 }
 
 /**

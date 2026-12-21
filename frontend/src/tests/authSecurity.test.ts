@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  computePasswordStrength,
   getAppBaseUrl,
   getAuthConfigStatus,
   getAuthRedirectUrl,
@@ -105,4 +106,17 @@ test('LoginPage includes all OAuth providers, email flows, legal links, and back
   assert.ok(backendAuthSrc.includes('HTTP_401_UNAUTHORIZED'));
   assert.ok(backendMainSrc.includes('Depends(require_authenticated_user)'));
   assert.ok(backendMainSrc.includes('Depends(require_user_or_esp32_key)'));
+
+  // Password strength, Remember Session, Terms acceptance & Supabase RLS migration
+  assert.equal(computePasswordStrength('abc').score, 0);
+  assert.equal(computePasswordStrength('StrongP@ss123').score, 4);
+  assert.ok(loginSrc.includes('Remember session on this device'));
+  assert.ok(loginSrc.includes('Password strength'));
+  assert.ok(loginSrc.includes('acceptedTerms'));
+  assert.ok(appSrc.includes('accountMenuOpen'));
+
+  const rlsSql = fs.readFileSync(path.resolve('../supabase/migrations/001_profiles_rls.sql'), 'utf-8');
+  assert.ok(rlsSql.includes('enable row level security'));
+  assert.ok(rlsSql.includes('auth.uid() = id'));
+  assert.ok(rlsSql.includes('handle_new_user'));
 });
