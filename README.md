@@ -1,5 +1,10 @@
 # Smart Structure – Self-Learning Deformation Prediction System (SSBT)
 
+- **Live Website (GitHub Pages – Demo Mode):** https://ravi-nithishkumar.github.io/SSBT-Structural-Monitoring/
+- **Login Page:** https://ravi-nithishkumar.github.io/SSBT-Structural-Monitoring/login
+- **Academic Project Report:** [Markdown](docs/SSBT_FINAL_PROJECT_REPORT.md) · [Word (.docx)](docs/SSBT_FINAL_PROJECT_REPORT.docx) · [PDF (.pdf)](docs/SSBT_FINAL_PROJECT_REPORT.pdf)
+- **Validation Results:** [docs/VALIDATION_RESULTS.md](docs/VALIDATION_RESULTS.md) · [docs/FINAL_QA_REPORT.md](docs/FINAL_QA_REPORT.md)
+
 > **Research Prototype & Simulation Notice:**  
 > This repository hosts a **research-oriented software prototype** for Construction-to-Operation Smart Structural Health Monitoring. All included datasets, sensor telemetry streams, and Finite Element Method (FEM) responses are **simulated**. The **Stage-to-Service Baseline Transfer (SSBT)** algorithm is presented as a **proposed algorithmic prototype** with documented assumptions; no experimentally validated novelty or real-world structural safety diagnosis is claimed.
 
