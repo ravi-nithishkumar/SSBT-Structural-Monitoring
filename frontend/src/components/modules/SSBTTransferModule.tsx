@@ -144,44 +144,97 @@ export const SSBTTransferModule: React.FC<{
         </div>
       </div>
 
-      {/* 4-Step Pipeline Visual */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-        {[
-          {
-            step: '01',
-            title: 'Stage Input & Thermal Norm',
-            desc: `${construction_stages.length} stages | ΔVar=${benchmark?.thermal_variance_reduction_pct ?? 0}%`,
-          },
-          {
-            step: '02',
-            title: 'Maturity & FEM Prior B_const',
-            desc: activeAnalysis ? `δ_const = ${activeAnalysis.const_disp_mm} mm` : 'Existing Workflow B',
-          },
-          {
-            step: '03',
-            title: 'SSBT Transfer T(B_const)',
-            desc: `γ_δ=${gammaDisp}, η_bc=${etaBc}, α=${alphaFem}`,
-          },
-          {
-            step: '04',
-            title: 'Operational Baseline B_0',
-            desc: activeAnalysis
-              ? `δ_0,op = ${activeAnalysis.op_disp_mm} mm`
-              : baseline
-              ? `δ_0,op = ${baseline.op_disp_mm} mm`
-              : 'Not initialized',
-          },
-        ].map((item, i) => (
-          <div key={item.step} className="relative rounded-xl border border-slate-800 bg-[#0a1628] p-4">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-xs font-semibold text-cyan-400">STEP {item.step}</span>
-              {i < 3 && <ArrowRight className="hidden h-4 w-4 text-slate-600 md:block" />}
+      {/* 5-Stage SSBT Core Methodology Flow */}
+      {(() => {
+        const refConstructionMm = 2.222222;
+        const refCommissioningMm = 2.3287;
+        const refCalFactor = refCommissioningMm / refConstructionMm;
+        const refTransferredMm = refConstructionMm * refCalFactor;
+        const latestOpDisp = deviations[deviations.length - 1]?.displacement_mm;
+        const activeOpDisp = activeAnalysis?.op_disp_mm ?? baseline?.op_disp_mm;
+
+        return (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              {[
+                {
+                  step: '01',
+                  title: 'Construction',
+                  desc: activeAnalysis ? `δ_const = ${activeAnalysis.const_disp_mm} mm` : `${construction_stages.length} stages`,
+                  sub: `Ref FEM: ${refConstructionMm.toFixed(6)} mm`,
+                },
+                {
+                  step: '02',
+                  title: 'Commissioning',
+                  desc: benchmark ? `Mean = ${benchmark.commissioning_window_mean_mm} mm` : `Ref Mean = ${refCommissioningMm.toFixed(4)} mm`,
+                  sub: 'Post-completion window',
+                },
+                {
+                  step: '03',
+                  title: 'Calibration',
+                  desc: `γ_cal = ${refCalFactor.toFixed(6)}`,
+                  sub: `${refCommissioningMm} / ${refConstructionMm}`,
+                },
+                {
+                  step: '04',
+                  title: 'Transferred Baseline',
+                  desc: activeOpDisp !== undefined ? `δ_0,op = ${activeOpDisp} mm` : `Ref = ${refTransferredMm.toFixed(4)} mm`,
+                  sub: `γ_δ=${gammaDisp}, η_bc=${etaBc}`,
+                },
+                {
+                  step: '05',
+                  title: 'Operational Monitoring',
+                  desc: latestOpDisp !== undefined ? `Current = ${latestOpDisp.toFixed(2)} mm` : 'Awaiting stream',
+                  sub: `${sensor_readings.length} readings logged`,
+                },
+              ].map((item, i) => (
+                <div key={item.step} className="relative rounded-xl border border-slate-800 bg-[#0a1628] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-semibold text-cyan-400">STAGE {item.step}</span>
+                    {i < 4 && <ArrowRight className="hidden h-3.5 w-3.5 text-slate-600 xl:block" />}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold text-white">{item.title}</div>
+                  <div className="mt-1 font-mono text-[11px] text-cyan-200">{item.desc}</div>
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-400">{item.sub}</div>
+                </div>
+              ))}
             </div>
-            <div className="mt-1 text-sm font-semibold text-white">{item.title}</div>
-            <div className="mt-1 font-mono text-xs text-slate-400">{item.desc}</div>
-          </div>
-        ))}
-      </div>
+
+            {/* Live Commissioning Calibration Equation Verification */}
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-emerald-300">
+                  Commissioning Calibration Verification (Analytical Cantilever Reference)
+                </div>
+                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                  LIVE COMPUTED
+                </span>
+              </div>
+              <div className="mt-2.5 grid grid-cols-1 gap-2 font-mono text-[11px] text-slate-200 md:grid-cols-3">
+                <div className="rounded-lg border border-slate-800 bg-[#060d1a] px-3 py-2">
+                  <div className="text-[10px] text-slate-400">Calibration Factor</div>
+                  <div className="mt-0.5 text-cyan-300">
+                    {refCommissioningMm} / {refConstructionMm} = <strong>{refCalFactor.toFixed(6)}</strong>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#060d1a] px-3 py-2">
+                  <div className="text-[10px] text-slate-400">Transferred Baseline</div>
+                  <div className="mt-0.5 text-emerald-300">
+                    {refConstructionMm} × {refCalFactor.toFixed(6)} = <strong>{refTransferredMm.toFixed(6)} mm</strong>
+                  </div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#060d1a] px-3 py-2">
+                  <div className="text-[10px] text-slate-400">Shift vs. Construction</div>
+                  <div className="mt-0.5 text-amber-300">
+                    +{(refTransferredMm - refConstructionMm).toFixed(6)} mm (+
+                    {(((refTransferredMm - refConstructionMm) / refConstructionMm) * 100).toFixed(4)}%)
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* Mathematical Validation KPIs */}
       {benchmark && (

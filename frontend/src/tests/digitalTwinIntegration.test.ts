@@ -45,3 +45,25 @@ test('Baseline transfer comparison matches commissioning calibration and reduces
   assert.ok(res.ablation.with_transfer.false_alarm_pct < res.ablation.without_transfer.false_alarm_pct);
   assert.ok(res.ablation.with_transfer.accuracy_pct > res.ablation.without_transfer.accuracy_pct);
 });
+
+test('Anomaly score stays bounded 0-100 and isolated sensor faults never inflate structural score', () => {
+  const normal = simulateDigitalTwinScenario('normal', 500, 100);
+  const spike = simulateDigitalTwinScenario('sudden_spike', 500, 100, 'D-L2');
+  const leftDefect = simulateDigitalTwinScenario('left_localized_defect', 500, 100);
+
+  assert.equal(normal.anomaly_score, 0);
+  assert.equal(normal.sensor_fault_score, 0);
+  assert.equal(normal.anomaly_level, 'Normal');
+  assert.equal(normal.decision_steps.length, 4);
+
+  // Isolated spike increases sensor_fault_score & quarantines D-L2, while keeping structural anomaly_score = 0
+  assert.equal(spike.anomaly_score, 0);
+  assert.ok(spike.sensor_fault_score > 0);
+  assert.deepEqual(spike.quarantined_channels, ['D-L2']);
+  assert.equal(spike.apply_to_3d_twin, false);
+
+  // Correlated left defect raises structural anomaly_score & enables 3D twin deformation
+  assert.ok(leftDefect.anomaly_score > spike.anomaly_score);
+  assert.equal(leftDefect.sensor_fault_score, 0);
+  assert.equal(leftDefect.apply_to_3d_twin, true);
+});

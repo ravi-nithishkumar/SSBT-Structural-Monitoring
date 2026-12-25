@@ -23,6 +23,13 @@ export interface TwinChannelReading {
   explanation: string;
 }
 
+export interface TwinDiagnosticStep {
+  step: number;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
 export interface TwinSimulationResult {
   scenario: TwinScenario;
   load_n: number;
@@ -33,6 +40,14 @@ export interface TwinSimulationResult {
   calibration_factor: number;
   transferred_baseline_mm: number;
   current_response_mm: number;
+  deviation_mm: number;
+  deviation_pct: number;
+  anomaly_score: number;
+  sensor_fault_score: number;
+  anomaly_level: 'Normal' | 'Warning' | 'Critical';
+  quarantined_channels: string[];
+  contributing_channels: Array<{ channel_id: string; deviation_pct: number; contribution_pct: number }>;
+  decision_steps: TwinDiagnosticStep[];
   diagnosis: 'normal' | 'suspected_sensor_fault' | 'possible_structural_anomaly' | 'insufficient_data';
   affected_side: 'left' | 'right' | null;
   apply_to_3d_twin: boolean;
@@ -196,6 +211,99 @@ export function simulateDigitalTwinScenario(
     explanation = `Load variation (${effectiveLoad} N) increases elastic response proportionally — no structural fault inferred.`;
   }
 
+  // Transparent, reproducible 0–100 Anomaly Score (isolated sensor faults NEVER inflate structural score)
+  const deviationMm = Number((currentResponseMm - transferredBaselineMm).toFixed(4));
+  const deviationPct = Number(((deviationMm / Math.max(transferredBaselineMm, 1e-9)) * 100).toFixed(2));
+
+  const faultChannels = channels.filter((c) => c.is_sensor_fault);
+  const nonFaultValid = channels.filter((c) => !c.is_sensor_fault && c.deviation_pct !== null);
+  const quarantinedChannels = faultChannels.map((c) => c.channel_id);
+
+  const normCap = 25.0; // 25% channel deviation maps to full 1.0 normalized contribution
+  const rawContribs = nonFaultValid.map((c) => ({
+    channel_id: c.channel_id,
+    deviation_pct: c.deviation_pct ?? 0,
+    norm: Math.min(1.0, Math.abs(c.deviation_pct ?? 0) / normCap),
+  }));
+  const meanNonFault =
+    rawContribs.length > 0 ? rawContribs.reduce((acc, x) => acc + x.norm, 0) / rawContribs.length : 0;
+
+  const sideEvidence =
+    diagnosis === 'possible_structural_anomaly'
+      ? Math.min(
+          1.0,
+          rawContribs
+            .filter((x) => Math.abs(x.deviation_pct) >= 8.0)
+            .reduce((acc, x) => acc + x.norm, 0) / 3.0
+        )
+      : 0.0;
+
+  const anomalyScoreRaw =
+    diagnosis === 'suspected_sensor_fault'
+      ? meanNonFault * 100.0
+      : diagnosis === 'possible_structural_anomaly'
+      ? (0.55 * meanNonFault + 0.45 * Math.max(sideEvidence, meanNonFault)) * 100.0
+      : meanNonFault * 100.0;
+
+  const anomalyScore = Math.max(0, Math.min(100, Math.round(anomalyScoreRaw)));
+  const sensorFaultScore = Math.max(
+    0,
+    Math.min(100, Math.round((faultChannels.length / Math.max(channels.length, 1)) * 100 + (faultChannels.length > 0 ? 35 : 0)))
+  );
+  const anomalyLevel: TwinSimulationResult['anomaly_level'] =
+    anomalyScore >= 80 || Math.abs(deviationPct) >= 20
+      ? 'Critical'
+      : anomalyScore >= 40 || Math.abs(deviationPct) >= 10
+      ? 'Warning'
+      : 'Normal';
+
+  const contribTotal = rawContribs.reduce((acc, x) => acc + x.norm, 0);
+  const contributingChannels = rawContribs
+    .filter((x) => x.norm > 0.01)
+    .sort((a, b) => b.norm - a.norm)
+    .slice(0, 5)
+    .map((x) => ({
+      channel_id: x.channel_id,
+      deviation_pct: x.deviation_pct,
+      contribution_pct: contribTotal > 0 ? Number(((x.norm / contribTotal) * 100).toFixed(1)) : 0,
+    }));
+
+  const correlatedCount = nonFaultValid.filter((c) => Math.abs(c.deviation_pct ?? 0) >= 8.0).length;
+  const decisionSteps: TwinDiagnosticStep[] = [
+    {
+      step: 1,
+      label: 'Baseline Comparison',
+      status: Math.abs(deviationPct) >= 20 ? 'fail' : Math.abs(deviationPct) >= 10 ? 'warn' : 'pass',
+      detail: `Current ${currentResponseMm.toFixed(4)} mm vs. transferred ${transferredBaselineMm.toFixed(4)} mm (Δ=${deviationMm >= 0 ? '+' : ''}${deviationMm.toFixed(4)} mm, ${deviationPct >= 0 ? '+' : ''}${deviationPct}%).`,
+    },
+    {
+      step: 2,
+      label: 'Sensor Fault Screening',
+      status: quarantinedChannels.length > 0 ? 'warn' : 'pass',
+      detail:
+        quarantinedChannels.length > 0
+          ? `Quarantined ${quarantinedChannels.length} channel(s): ${quarantinedChannels.join(', ')}. Excluded from structural anomaly score.`
+          : 'All 10 channels passed physical range, stuck-at-zero, spike, drift, and missing-data screening.',
+    },
+    {
+      step: 3,
+      label: 'Cross-Channel Correlation',
+      status: diagnosis === 'possible_structural_anomaly' ? 'fail' : 'pass',
+      detail:
+        diagnosis === 'possible_structural_anomaly'
+          ? `${correlatedCount} non-fault channels exceed 8% shift across displacement/strain/inclination (${affectedSide ?? 'global'}).`
+          : `No correlated multi-family structural shift detected (${correlatedCount} non-fault channels ≥ 8%).`,
+    },
+    {
+      step: 4,
+      label: '3D Digital Twin Gate',
+      status: applyTo3dTwin ? 'fail' : 'pass',
+      detail: applyTo3dTwin
+        ? `Structural deformation ENABLED (${affectedSide ?? 'global'} anomaly supported by multi-channel evidence).`
+        : 'Structural anomaly deformation SUPPRESSED (normal or isolated sensor fault).',
+    },
+  ];
+
   // Exact reproduced baseline ablation summary (from backend seed=42 validation benchmark)
   return {
     scenario,
@@ -207,6 +315,14 @@ export function simulateDigitalTwinScenario(
     calibration_factor: Number(calibrationFactor.toFixed(6)),
     transferred_baseline_mm: transferredBaselineMm,
     current_response_mm: currentResponseMm,
+    deviation_mm: deviationMm,
+    deviation_pct: deviationPct,
+    anomaly_score: anomalyScore,
+    sensor_fault_score: sensorFaultScore,
+    anomaly_level: anomalyLevel,
+    quarantined_channels: quarantinedChannels,
+    contributing_channels: contributingChannels,
+    decision_steps: decisionSteps,
     diagnosis,
     affected_side: affectedSide,
     apply_to_3d_twin: applyTo3dTwin,

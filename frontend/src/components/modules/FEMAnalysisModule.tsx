@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Box, CheckCircle2, ShieldAlert, Sliders } from 'lucide-react';
 import {
   Bar,
@@ -42,6 +42,47 @@ export const FEMAnalysisModule: React.FC<{
     () => simulateDigitalTwinScenario(scenario, loadN, stiffnessPct, faultChannel),
     [scenario, loadN, stiffnessPct, faultChannel]
   );
+
+  // Live diagnostic history tracking each tested scenario in this session
+  const [diagHistory, setDiagHistory] = useState<
+    Array<{
+      time: string;
+      scenario: string;
+      currentMm: number;
+      devMm: number;
+      devPct: number;
+      anomalyScore: number;
+      faultScore: number;
+      diagnosis: string;
+      deform3d: boolean;
+    }>
+  >([]);
+
+  useEffect(() => {
+    setDiagHistory((prev) => [
+      {
+        time: new Date().toLocaleTimeString(),
+        scenario: twinSim.scenario,
+        currentMm: twinSim.current_response_mm,
+        devMm: twinSim.deviation_mm,
+        devPct: twinSim.deviation_pct,
+        anomalyScore: twinSim.anomaly_score,
+        faultScore: twinSim.sensor_fault_score,
+        diagnosis: twinSim.diagnosis,
+        deform3d: twinSim.apply_to_3d_twin,
+      },
+      ...prev.slice(0, 7),
+    ]);
+  }, [
+    twinSim.scenario,
+    twinSim.current_response_mm,
+    twinSim.deviation_mm,
+    twinSim.deviation_pct,
+    twinSim.anomaly_score,
+    twinSim.sensor_fault_score,
+    twinSim.diagnosis,
+    twinSim.apply_to_3d_twin,
+  ]);
 
   // Educational 2-DOF lateral stiffness solver K*u = F
   const k1 = 18 * eFactor;
@@ -271,6 +312,161 @@ export const FEMAnalysisModule: React.FC<{
           <div className="mt-1 text-[11px] opacity-90">{twinSim.explanation}</div>
         </div>
       </div>
+
+      {/* Phase 4: Transparent Anomaly Score (0-100), Sensor Fault Score, Legend & Decision Trace */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <SectionCard
+          title="Anomaly & Sensor Fault Scores (0–100)"
+          subtitle="Thresholds: 0–39 Normal | 40–79 Warning | 80–100 Critical (Isolated faults excluded)"
+          badge={twinSim.anomaly_level}
+        >
+          <div className="space-y-3 text-xs">
+            <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Structural Anomaly Score</span>
+                <span className="font-mono text-lg font-bold text-white">{twinSim.anomaly_score} / 100</span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className={`h-full transition-all ${
+                    twinSim.anomaly_score >= 80
+                      ? 'bg-rose-500'
+                      : twinSim.anomaly_score >= 40
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${twinSim.anomaly_score}%` }}
+                />
+              </div>
+              <div className="mt-2 font-mono text-[10px] text-slate-400">
+                Δ vs Transferred Baseline: {twinSim.deviation_mm >= 0 ? '+' : ''}
+                {twinSim.deviation_mm.toFixed(4)} mm ({twinSim.deviation_pct >= 0 ? '+' : ''}
+                {twinSim.deviation_pct}%)
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Isolated Sensor Fault Score</span>
+                <span className="font-mono text-lg font-bold text-amber-300">{twinSim.sensor_fault_score} / 100</span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-amber-400 transition-all"
+                  style={{ width: `${twinSim.sensor_fault_score}%` }}
+                />
+              </div>
+              <div className="mt-2 text-[10px] text-slate-400">
+                Quarantined Channels:{' '}
+                <span className="font-mono text-amber-200">
+                  {twinSim.quarantined_channels.length > 0 ? twinSim.quarantined_channels.join(', ') : 'None'}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-[#060d1a] p-3">
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                3D Twin Color Legend
+              </div>
+              <div className="flex flex-wrap gap-3 text-[11px]">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-cyan-400" /> Normal
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Sensor Fault (No 3D Deform)
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Structural Anomaly
+                </span>
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="Step-by-Step Diagnostic Decision Trace"
+          subtitle="Transparent pipeline showing why a reading is classified as fault vs. anomaly"
+          className="lg:col-span-2"
+        >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {twinSim.decision_steps.map((st) => (
+              <div key={st.step} className="rounded-lg border border-slate-800 bg-[#060d1a] p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-bold text-cyan-400">STEP 0{st.step}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                      st.status === 'fail'
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : st.status === 'warn'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-emerald-500/15 text-emerald-300'
+                    }`}
+                  >
+                    {st.status}
+                  </span>
+                </div>
+                <div className="mt-1 font-semibold text-white">{st.label}</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{st.detail}</p>
+              </div>
+            ))}
+          </div>
+
+          {twinSim.contributing_channels.length > 0 && (
+            <div className="mt-3 rounded-lg border border-slate-800 bg-[#060d1a] p-3 text-[11px]">
+              <div className="mb-1.5 font-semibold text-slate-300">
+                Top Contributing Non-Fault Channels (Normalized Share)
+              </div>
+              <div className="flex flex-wrap gap-2 font-mono">
+                {twinSim.contributing_channels.map((cc) => (
+                  <span key={cc.channel_id} className="rounded border border-cyan-500/30 bg-cyan-950/20 px-2 py-0.5 text-cyan-200">
+                    {cc.channel_id}: {cc.deviation_pct >= 0 ? '+' : ''}{cc.deviation_pct}% ({cc.contribution_pct}%)
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </SectionCard>
+      </div>
+
+      {/* Diagnostic Session History Table */}
+      <SectionCard
+        title="Diagnostic History (Current Session)"
+        subtitle="Audit log of tested scenarios, deviations, anomaly vs. fault scores, and 3D twin gate decisions"
+        badge="SIMULATED"
+      >
+        <div className="overflow-x-auto rounded-lg border border-slate-800">
+          <table className="w-full text-left font-mono text-[11px]">
+            <thead className="bg-[#060d1a] text-slate-400">
+              <tr>
+                <th className="px-2.5 py-2">Time</th>
+                <th className="px-2.5 py-2">Scenario</th>
+                <th className="px-2.5 py-2">Current (mm)</th>
+                <th className="px-2.5 py-2">Δ (mm / %)</th>
+                <th className="px-2.5 py-2">Anomaly</th>
+                <th className="px-2.5 py-2">Fault</th>
+                <th className="px-2.5 py-2">Diagnosis</th>
+                <th className="px-2.5 py-2">3D Gate</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800 text-slate-200">
+              {diagHistory.map((h, i) => (
+                <tr key={`${h.time}-${i}`}>
+                  <td className="px-2.5 py-1.5 text-slate-400">{h.time}</td>
+                  <td className="px-2.5 py-1.5 text-cyan-300">{h.scenario}</td>
+                  <td className="px-2.5 py-1.5">{h.currentMm.toFixed(4)}</td>
+                  <td className="px-2.5 py-1.5">
+                    {h.devMm >= 0 ? '+' : ''}{h.devMm.toFixed(3)} ({h.devPct >= 0 ? '+' : ''}{h.devPct}%)
+                  </td>
+                  <td className="px-2.5 py-1.5">{h.anomalyScore}/100</td>
+                  <td className="px-2.5 py-1.5 text-amber-300">{h.faultScore}/100</td>
+                  <td className="px-2.5 py-1.5">{h.diagnosis}</td>
+                  <td className="px-2.5 py-1.5">{h.deform3d ? 'ENABLED' : 'SUPPRESSED'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </SectionCard>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <SectionCard

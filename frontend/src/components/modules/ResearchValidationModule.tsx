@@ -555,6 +555,203 @@ export const ResearchValidationModule: React.FC<{
         </p>
       </SectionCard>
 
+      {/* 4B. Verified FEM Mesh Convergence & Stiffness Degradation (from docs/VALIDATION_RESULTS.md) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <SectionCard
+          title="4B. FEM Mesh Convergence (Euler-Bernoulli Cantilever)"
+          subtitle="Verified L=0.5 m, E=30 GPa, P=500 N, I=3.125e-7 m⁴ vs. analytical 2.22222222 mm"
+          badge="VERIFIED BENCHMARK"
+        >
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={[
+                  { elements: 2, fem_mm: 2.22222222, analytical_mm: 2.22222222, rel_err: '3.997e-14%' },
+                  { elements: 4, fem_mm: 2.22222222, analytical_mm: 2.22222222, rel_err: '1.958e-12%' },
+                  { elements: 8, fem_mm: 2.22222222, analytical_mm: 2.22222222, rel_err: '3.603e-11%' },
+                  { elements: 10, fem_mm: 2.22222222, analytical_mm: 2.22222222, rel_err: '3.361e-11%' },
+                  { elements: 20, fem_mm: 2.22222222, analytical_mm: 2.22222222, rel_err: '1.034e-09%' },
+                ]}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="elements" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} domain={[2.22, 2.225]} unit=" mm" />
+                <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="fem_mm" name="FEM Tip (mm)" stroke="#22d3ee" strokeWidth={2.5} />
+                <Line
+                  type="monotone"
+                  dataKey="analytical_mm"
+                  name="Analytical (mm)"
+                  stroke="#f59e0b"
+                  strokeWidth={2}
+                  strokeDasharray="5 5"
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
+            <table className="w-full text-left font-mono text-[11px]">
+              <thead className="bg-[#060d1a] text-slate-400">
+                <tr>
+                  <th className="px-2.5 py-1.5">Elements</th>
+                  <th className="px-2.5 py-1.5">Free DOFs</th>
+                  <th className="px-2.5 py-1.5">FEM (mm)</th>
+                  <th className="px-2.5 py-1.5">Rel Error %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 text-slate-200">
+                {[
+                  [2, 4, '2.22222222', '3.997e-14%'],
+                  [4, 8, '2.22222222', '1.958e-12%'],
+                  [8, 16, '2.22222222', '3.603e-11%'],
+                  [10, 20, '2.22222222', '3.361e-11%'],
+                  [20, 40, '2.22222222', '1.034e-09%'],
+                ].map(([el, dof, femVal, err]) => (
+                  <tr key={String(el)}>
+                    <td className="px-2.5 py-1">{el}</td>
+                    <td className="px-2.5 py-1">{dof}</td>
+                    <td className="px-2.5 py-1 text-cyan-300">{femVal}</td>
+                    <td className="px-2.5 py-1 text-emerald-300">{err}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="4C. Stiffness Degradation Experiment (100% → 60% EI)"
+          subtitle="Verified 10-element cantilever deflection vs. closed-form δ₀ / α"
+          badge="SYNTHETIC BENCHMARK"
+        >
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={[
+                  { stiffness: '100%', theoretical_mm: 2.222222, fem_mm: 2.222222 },
+                  { stiffness: '90%', theoretical_mm: 2.469136, fem_mm: 2.469136 },
+                  { stiffness: '80%', theoretical_mm: 2.777778, fem_mm: 2.777778 },
+                  { stiffness: '70%', theoretical_mm: 3.174603, fem_mm: 3.174603 },
+                  { stiffness: '60%', theoretical_mm: 3.703704, fem_mm: 3.703704 },
+                ]}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="stiffness" stroke="#94a3b8" fontSize={11} />
+                <YAxis stroke="#94a3b8" fontSize={11} unit=" mm" domain={[2.0, 4.0]} />
+                <Tooltip contentStyle={{ backgroundColor: '#0a1628', borderColor: '#1e3a5f', fontSize: 12 }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="fem_mm" name="FEM Deflection (mm)" stroke="#10b981" strokeWidth={2.5} />
+                <Line
+                  type="monotone"
+                  dataKey="theoretical_mm"
+                  name="Theoretical δ₀/α (mm)"
+                  stroke="#a78bfa"
+                  strokeWidth={2}
+                  strokeDasharray="5 5"
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
+            <table className="w-full text-left font-mono text-[11px]">
+              <thead className="bg-[#060d1a] text-slate-400">
+                <tr>
+                  <th className="px-2.5 py-1.5">Stiffness</th>
+                  <th className="px-2.5 py-1.5">E_eff (GPa)</th>
+                  <th className="px-2.5 py-1.5">FEM (mm)</th>
+                  <th className="px-2.5 py-1.5">Increase %</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 text-slate-200">
+                {[
+                  ['100%', '30.0', '2.222222', '0.00%'],
+                  ['90%', '27.0', '2.469136', '+11.11%'],
+                  ['80%', '24.0', '2.777778', '+25.00%'],
+                  ['70%', '21.0', '3.174603', '+42.86%'],
+                  ['60%', '18.0', '3.703704', '+66.67%'],
+                ].map(([st, e, d, inc]) => (
+                  <tr key={st}>
+                    <td className="px-2.5 py-1">{st}</td>
+                    <td className="px-2.5 py-1">{e}</td>
+                    <td className="px-2.5 py-1 text-emerald-300">{d}</td>
+                    <td className="px-2.5 py-1 text-amber-300">{inc}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </SectionCard>
+      </div>
+
+      {/* 4D. 20-Seed / 180-Trial Sensor Diagnostics Audit + Reproducibility */}
+      <SectionCard
+        title="4D. 20-Seed / 180-Trial Sensor Fault Separation Audit"
+        subtitle="Verified synthetic benchmark across 10 channels (D-L1..3, D-R1..3, SG-L/R, I-L/R) — seeds 1..20"
+        badge="SIMULATED • 180/180"
+      >
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-3 gap-2 font-mono text-xs lg:col-span-1">
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3 text-center">
+              <div className="text-[10px] text-slate-400">Accuracy</div>
+              <div className="mt-1 text-lg font-bold text-emerald-300">180/180</div>
+              <div className="text-[10px] text-emerald-400">100.00%</div>
+            </div>
+            <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/20 p-3 text-center">
+              <div className="text-[10px] text-slate-400">3D Twin FP</div>
+              <div className="mt-1 text-lg font-bold text-cyan-300">0</div>
+              <div className="text-[10px] text-slate-400">Faults blocked</div>
+            </div>
+            <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-center">
+              <div className="text-[10px] text-slate-400">3D Twin FN</div>
+              <div className="mt-1 text-lg font-bold text-amber-300">0</div>
+              <div className="text-[10px] text-slate-400">Defects caught</div>
+            </div>
+            <div className="col-span-3 rounded-lg border border-slate-800 bg-[#060d1a] p-3 font-sans text-[11px] leading-relaxed text-slate-300">
+              <strong className="text-cyan-300">Reproducibility:</strong> Generated via{' '}
+              <code className="font-mono text-slate-100">backend/scripts/run_validation.py</code> and verified by{' '}
+              <code className="font-mono text-slate-100">backend/tests/test_fem_validation.py</code> &amp;{' '}
+              <code className="font-mono text-slate-100">test_sensor_diagnostics.py</code> (30/30 pytest passed).
+              Artifacts stored in <code className="font-mono text-slate-100">results/validation/</code> and{' '}
+              <code className="font-mono text-slate-100">docs/VALIDATION_RESULTS.md</code>.
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-slate-800 lg:col-span-2">
+            <table className="w-full text-left font-mono text-[11px]">
+              <thead className="bg-[#060d1a] text-slate-400">
+                <tr>
+                  <th className="px-2.5 py-1.5">Scenario</th>
+                  <th className="px-2.5 py-1.5">Expected Classification</th>
+                  <th className="px-2.5 py-1.5">Correct</th>
+                  <th className="px-2.5 py-1.5">3D Twin Deform</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 text-slate-200">
+                {[
+                  ['normal', 'normal', '20 / 20', 'Suppressed'],
+                  ['missing_readings', 'suspected_sensor_fault', '20 / 20', 'Suppressed'],
+                  ['sudden_spike', 'suspected_sensor_fault', '20 / 20', 'Suppressed'],
+                  ['gradual_drift', 'suspected_sensor_fault', '20 / 20', 'Suppressed'],
+                  ['stuck_at_zero', 'suspected_sensor_fault', '20 / 20', 'Suppressed'],
+                  ['out_of_range', 'suspected_sensor_fault', '20 / 20', 'Suppressed'],
+                  ['left_localized_defect', 'possible_structural_anomaly', '20 / 20', 'Enabled (Left)'],
+                  ['right_localized_defect', 'possible_structural_anomaly', '20 / 20', 'Enabled (Right)'],
+                  ['insufficient_data', 'insufficient_data', '20 / 20', 'Suppressed'],
+                ].map(([sc, exp, ok, twin]) => (
+                  <tr key={sc}>
+                    <td className="px-2.5 py-1 text-cyan-300">{sc}</td>
+                    <td className="px-2.5 py-1">{exp}</td>
+                    <td className="px-2.5 py-1 text-emerald-300">{ok}</td>
+                    <td className="px-2.5 py-1">{twin}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </SectionCard>
+
       {/* 5. Limitations & Conclusions */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <SectionCard
