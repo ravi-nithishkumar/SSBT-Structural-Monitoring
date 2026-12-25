@@ -1,0 +1,134 @@
+[
+  {
+    "scenario": "normal",
+    "fault_or_focus_channel": "D-L2",
+    "expected_diagnosis": "normal",
+    "actual_diagnosis": "normal",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [],
+    "explanation": "All 10 channels (D-L1..3, D-R1..3, SG-L/R, I-L/R) operate within nominal baseline thresholds."
+  },
+  {
+    "scenario": "missing_readings",
+    "fault_or_focus_channel": "D-L2",
+    "expected_diagnosis": "suspected_sensor_fault",
+    "actual_diagnosis": "suspected_sensor_fault",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "D-L2"
+    ],
+    "explanation": "Isolated abnormal channel(s) ['D-L2'] (['missing_readings']) with independent nearby channels and cross-family sensors remaining normal. Suspected sensor fault \u2014 3D digital twin deformation suppressed."
+  },
+  {
+    "scenario": "sudden_spike",
+    "fault_or_focus_channel": "D-L2",
+    "expected_diagnosis": "suspected_sensor_fault",
+    "actual_diagnosis": "suspected_sensor_fault",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "D-L2"
+    ],
+    "explanation": "Isolated abnormal channel(s) ['D-L2'] (['sudden_spike']) with independent nearby channels and cross-family sensors remaining normal. Suspected sensor fault \u2014 3D digital twin deformation suppressed."
+  },
+  {
+    "scenario": "gradual_drift",
+    "fault_or_focus_channel": "D-R2",
+    "expected_diagnosis": "suspected_sensor_fault",
+    "actual_diagnosis": "suspected_sensor_fault",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "D-R2"
+    ],
+    "explanation": "Isolated abnormal channel(s) ['D-R2'] (['gradual_drift']) with independent nearby channels and cross-family sensors remaining normal. Suspected sensor fault \u2014 3D digital twin deformation suppressed."
+  },
+  {
+    "scenario": "stuck_at_zero",
+    "fault_or_focus_channel": "SG-L",
+    "expected_diagnosis": "suspected_sensor_fault",
+    "actual_diagnosis": "suspected_sensor_fault",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "SG-L"
+    ],
+    "explanation": "Isolated abnormal channel(s) ['SG-L'] (['stuck_at_zero']) with independent nearby channels and cross-family sensors remaining normal. Suspected sensor fault \u2014 3D digital twin deformation suppressed."
+  },
+  {
+    "scenario": "out_of_range",
+    "fault_or_focus_channel": "I-R",
+    "expected_diagnosis": "suspected_sensor_fault",
+    "actual_diagnosis": "suspected_sensor_fault",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "I-R"
+    ],
+    "explanation": "Isolated abnormal channel(s) ['I-R'] (['out_of_range']) with independent nearby channels and cross-family sensors remaining normal. Suspected sensor fault \u2014 3D digital twin deformation suppressed."
+  },
+  {
+    "scenario": "left_localized_defect",
+    "fault_or_focus_channel": "D-L2",
+    "expected_diagnosis": "possible_structural_anomaly",
+    "actual_diagnosis": "possible_structural_anomaly",
+    "passed": true,
+    "affected_side": "left",
+    "apply_to_3d_twin": true,
+    "abnormal_channels": [
+      "D-L1",
+      "D-L2",
+      "D-L3",
+      "SG-L",
+      "I-L"
+    ],
+    "explanation": "Correlated abnormal readings on left side across ['displacement', 'inclination', 'strain'] (['D-L1', 'D-L2', 'D-L3', 'SG-L', 'I-L']). Possible localized structural anomaly \u2014 review and inspect."
+  },
+  {
+    "scenario": "right_localized_defect",
+    "fault_or_focus_channel": "D-R2",
+    "expected_diagnosis": "possible_structural_anomaly",
+    "actual_diagnosis": "possible_structural_anomaly",
+    "passed": true,
+    "affected_side": "right",
+    "apply_to_3d_twin": true,
+    "abnormal_channels": [
+      "D-R1",
+      "D-R2",
+      "D-R3",
+      "SG-R",
+      "I-R"
+    ],
+    "explanation": "Correlated abnormal readings on right side across ['displacement', 'inclination', 'strain'] (['D-R1', 'D-R2', 'D-R3', 'SG-R', 'I-R']). Possible localized structural anomaly \u2014 review and inspect."
+  },
+  {
+    "scenario": "insufficient_data",
+    "fault_or_focus_channel": "D-L1",
+    "expected_diagnosis": "insufficient_data",
+    "actual_diagnosis": "insufficient_data",
+    "passed": true,
+    "affected_side": null,
+    "apply_to_3d_twin": false,
+    "abnormal_channels": [
+      "D-L1",
+      "D-L2",
+      "D-L3",
+      "D-R1",
+      "D-R2",
+      "D-R3",
+      "SG-L",
+      "SG-R",
+      "I-L",
+      "I-R"
+    ],
+    "explanation": "Insufficient valid telemetry (0/10 channels meet minimum 60% coverage). Diagnosis withheld; 3D digital twin will not be deformed."
+  }
+]

@@ -1,0 +1,3 @@
+mode,baseline_mm,mean_healthy_deviation_mm,mean_healthy_deviation_pct,false_alarm_rate_pct,missed_detection_rate_pct,detection_accuracy_pct,healthy_mae_mm,healthy_rmse_mm,tp,fp,tn,fn
+without_transfer,2.222222,0.107044,4.817,16.88,0.0,88.75,0.106588,0.106594,80,27,133,0
+with_transfer,2.3287,0.000566,0.0243,0.0,0.0,100.0,0.0,0.0,80,0,160,0

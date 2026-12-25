@@ -33,47 +33,11 @@ type AuthMode = 'signin' | 'signup' | 'forgot' | 'recovery';
 
 interface LoginPageProps {
   onAuthenticated: () => void;
+  onEnterDemo: () => void;
   initialMode?: AuthMode;
 }
 
-const GoogleIcon = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.72-.06-1.42-.18-2.08H12z" />
-    <path fill="#4285F4" d="M12 22c2.7 0 4.96-.9 6.62-2.42l-3.3-2.56c-.9.6-2.06.96-3.32.96-2.56 0-4.72-1.73-5.5-4.05H3.1v2.64A9.99 9.99 0 0 0 12 22z" />
-    <path fill="#FBBC05" d="M6.5 13.93A6.01 6.01 0 0 1 6.18 12c0-.67.12-1.32.32-1.93V7.43H3.1A9.99 9.99 0 0 0 2 12c0 1.61.39 3.14 1.1 4.57l3.4-2.64z" />
-    <path fill="#34A853" d="M12 6.02c1.47 0 2.78.5 3.82 1.5l2.86-2.86C16.95 2.98 14.7 2 12 2A9.99 9.99 0 0 0 3.1 7.43l3.4 2.64c.78-2.32 2.94-4.05 5.5-4.05z" />
-  </svg>
-);
-
-const GitHubIcon = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-current" aria-hidden="true">
-    <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.27 2.75 1.05a9.33 9.33 0 0 1 5 0c1.91-1.32 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z" />
-  </svg>
-);
-
-const MicrosoftIcon = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-    <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
-    <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
-    <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
-    <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
-  </svg>
-);
-
-const AppleIcon = () => (
-  <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-current" aria-hidden="true">
-    <path d="M16.36 12.7c-.03-2.12 1.73-3.15 1.81-3.2-.99-1.45-2.53-1.65-3.07-1.67-1.3-.13-2.55.77-3.21.77-.67 0-1.69-.75-2.79-.73-1.43.02-2.75.83-3.49 2.11-1.5 2.59-.38 6.42 1.07 8.51.71 1.02 1.56 2.17 2.67 2.13 1.07-.04 1.48-.69 2.78-.69 1.29 0 1.66.69 2.79.67 1.16-.02 1.89-1.04 2.59-2.07.82-1.19 1.16-2.34 1.18-2.4-.03-.01-2.3-.88-2.33-3.43zM14.23 6.48c.59-.71.99-1.7.88-2.69-.85.03-1.88.57-2.49 1.28-.55.63-1.03 1.64-.9 2.61.95.07 1.92-.48 2.51-1.2z" />
-  </svg>
-);
-
-const OAUTH_PROVIDERS: Array<{ id: OAuthProviderId; label: string; icon: React.ReactNode }> = [
-  { id: 'google', label: 'Continue with Google', icon: <GoogleIcon /> },
-  { id: 'github', label: 'Continue with GitHub', icon: <GitHubIcon /> },
-  { id: 'azure', label: 'Continue with Microsoft', icon: <MicrosoftIcon /> },
-  { id: 'apple', label: 'Continue with Apple', icon: <AppleIcon /> },
-];
-
-export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMode }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, onEnterDemo, initialMode }) => {
   const [mode, setMode] = useState<AuthMode>(() => {
     if (initialMode) return initialMode;
     const pathRoute = getAuthRouteFromPath();
@@ -123,14 +87,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
   const handleOAuthSignIn = async (provider: OAuthProviderId) => {
     setErrorMsg(null);
     setInfoMsg(null);
-
-    if (!configured) {
-      setErrorMsg(
-        'OAuth sign-in requires Supabase Auth configuration (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY). See docs/AUTH_SETUP.md.'
-      );
-      return;
-    }
-
     setActiveOAuth(provider);
     try {
       const { error } = await signInWithOAuthProvider(provider);
@@ -138,12 +94,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
         setErrorMsg(error);
         setActiveOAuth(null);
       }
-      // When successful, browser redirects to the provider's real OAuth consent page
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to initiate OAuth sign-in.');
       setActiveOAuth(null);
     }
   };
+  void handleOAuthSignIn;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,23 +235,36 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
               }`}
             >
               {configured ? <ShieldCheck className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-              {configured ? 'Supabase Auth' : 'Setup Required'}
+              {configured ? 'Supabase Auth' : 'Demo Mode'}
             </span>
           </div>
 
+          {/* Demo Mode Notice + Direct Demo Login Button (No external credentials required) */}
+          <div className="mb-5 rounded-xl border border-amber-500/35 bg-amber-950/30 p-3.5 text-xs leading-relaxed text-amber-200">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Demo Mode – Not Secure Authentication
+            </div>
+            <p className="mb-3 text-[11px] text-amber-100/90">
+              Google OAuth is temporarily removed while external credentials are not configured. Click{' '}
+              <strong>Demo Login</strong> below to open the full SSBT Structural Monitoring Dashboard directly with
+              simulated datasets.
+            </p>
+            <button
+              type="button"
+              onClick={onEnterDemo}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/15 transition hover:bg-amber-300"
+            >
+              <LogIn className="h-4 w-4" />
+              Demo Login (Open SSBT Dashboard)
+            </button>
+          </div>
+
           {!configured && (
-            <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs leading-relaxed text-amber-200">
-              <div className="mb-0.5 flex items-center gap-1.5 font-semibold text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                Authentication Provider Not Configured
-              </div>
-              {authConfig.message}
-              <div className="mt-1.5 text-[11px] text-amber-100/90">
-                Missing:{' '}
-                <code className="font-mono text-amber-100">{authConfig.missingKeys.join(', ')}</code>. See{' '}
-                <code className="font-mono text-amber-100">docs/AUTH_SETUP.md</code> for the exact Google Cloud &amp;
-                Supabase setup steps. No fake login bypass is enabled.
-              </div>
+            <div className="mb-4 rounded-xl border border-slate-800 bg-[#060d1a] p-2.5 text-[11px] text-slate-400">
+              Optional Supabase Email/Password sign-in is available once{' '}
+              <code className="font-mono text-slate-200">{authConfig.missingKeys.join(', ')}</code> are configured (see{' '}
+              <code className="font-mono text-slate-200">docs/AUTH_SETUP.md</code>).
             </div>
           )}
 
@@ -318,39 +287,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticated, initialMo
             </div>
           )}
 
-          {/* OAuth Providers */}
+          {/* Email / Password divider */}
           {mode === 'signin' && (
-            <>
-              <div className="space-y-2.5">
-                {OAUTH_PROVIDERS.map((provider) => {
-                  const isLoading = activeOAuth === provider.id;
-                  return (
-                    <button
-                      key={provider.id}
-                      type="button"
-                      onClick={() => handleOAuthSignIn(provider.id)}
-                      disabled={isBusy}
-                      className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-700 bg-[#060d1a] px-4 py-2.5 text-xs font-medium text-slate-100 transition hover:border-cyan-500/60 hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {isLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
-                      ) : (
-                        provider.icon
-                      )}
-                      <span>{isLoading ? `Redirecting to ${provider.label.replace('Continue with ', '')}...` : provider.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-800" />
-                <span className="text-[10px] font-medium tracking-wider text-slate-500 uppercase">
-                  or continue with email
-                </span>
-                <div className="h-px flex-1 bg-slate-800" />
-              </div>
-            </>
+            <div className="my-4 flex items-center gap-3">
+              <div className="h-px flex-1 bg-slate-800" />
+              <span className="text-[10px] font-medium tracking-wider text-slate-500 uppercase">
+                or email sign-in (supabase)
+              </span>
+              <div className="h-px flex-1 bg-slate-800" />
+            </div>
           )}
 
           {/* Email / Password Form */}

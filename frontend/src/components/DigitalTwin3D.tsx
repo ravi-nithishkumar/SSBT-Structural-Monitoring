@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Play, Pause, RotateCcw } from 'lucide-react';
+import type { TwinChannelReading } from '../services/digitalTwinEngine';
 import type { FEMMember, SensorReading, Structure } from '../types/shm';
 
 interface Vec3 {
@@ -40,7 +41,19 @@ export const DigitalTwin3D: React.FC<{
   structure: Structure;
   members: FEMMember[];
   latestReading?: SensorReading;
-}> = ({ structure, members, latestReading }) => {
+  overrideDispMm?: number;
+  applyAnomalyDeformation?: boolean;
+  affectedSide?: 'left' | 'right' | null;
+  channels10?: TwinChannelReading[];
+}> = ({
+  structure,
+  members,
+  latestReading,
+  overrideDispMm,
+  applyAnomalyDeformation = false,
+  affectedSide = null,
+  channels10 = [],
+}) => {
   const isBridge =
     structure.typology.toLowerCase().includes('bridge') ||
     structure.typology.toLowerCase().includes('viaduct') ||
@@ -74,13 +87,25 @@ export const DigitalTwin3D: React.FC<{
     return () => cancelAnimationFrame(raf);
   }, [animateMode, latestReading?.vibration_hz]);
 
-  const dispMm = latestReading?.displacement_mm ?? 5.0;
+  const dispMm = overrideDispMm ?? latestReading?.displacement_mm ?? 5.0;
   const vibOsc = animateMode ? phase * 0.35 : 0;
 
-  const colorForDegradation = (deg = 0) => {
+  const sideMultiplier = (side: 'left' | 'right') => {
+    if (!applyAnomalyDeformation || !affectedSide) return 1.0;
+    return affectedSide === side ? 1.85 : 1.0;
+  };
+
+  const colorForDegradation = (deg = 0, side?: 'left' | 'right') => {
+    if (applyAnomalyDeformation && affectedSide && side === affectedSide) return '#f43f5e';
     if (deg <= -12) return '#f43f5e';
     if (deg <= -6) return '#f59e0b';
     return '#22d3ee';
+  };
+
+  const colorForChannel = (ch?: TwinChannelReading) => {
+    if (!ch || ch.status === 'normal') return '#22d3ee';
+    if (ch.is_sensor_fault) return '#f59e0b';
+    return '#f43f5e';
   };
 
   // Build 3D wireframe geometry for either Bridge Girder Twin or 4-Story RC Frame Twin
@@ -98,9 +123,10 @@ export const DigitalTwin3D: React.FC<{
 
       const edges: Array<{ a: Vec3; b: Vec3; color: string; dashed?: boolean; width?: number }> = [];
       const sag = (x: number) => {
-        // Parabolic midspan sag peaking at x=0
+        // Parabolic midspan sag with asymmetric localized amplification when structural anomaly is confirmed
         const norm = 1 - (x / 150) ** 2;
-        return Math.max(0, norm) * deflScale * 10;
+        const side: 'left' | 'right' = x < 0 ? 'left' : 'right';
+        return Math.max(0, norm) * deflScale * 10 * sideMultiplier(side);
       };
 
       // Undeformed ghost deck
@@ -123,10 +149,12 @@ export const DigitalTwin3D: React.FC<{
 
       for (const z of zs) {
         for (let i = 0; i < xs.length - 1; i++) {
+          const midX = (xs[i] + xs[i + 1]) / 2;
+          const segSide: 'left' | 'right' = midX < 0 ? 'left' : 'right';
           edges.push({
             a: { x: xs[i], y: deckY - sag(xs[i]), z },
             b: { x: xs[i + 1], y: deckY - sag(xs[i + 1]), z },
-            color: colorForDegradation(girderDeg),
+            color: colorForDegradation(girderDeg, segSide),
             width: 3.2,
           });
         }
@@ -149,10 +177,14 @@ export const DigitalTwin3D: React.FC<{
         }
       }
 
+      const findCh = (id: string) => channels10.find((c) => c.channel_id === id);
       const sensorNodes = [
-        { id: 'S-ABT-W', label: 'West Abutment Node', pos: { x: -150, y: deckY, z: 0 }, disp: dispMm * 0.25 },
-        { id: 'S-MID-1', label: 'Midspan Girder Node (Max δ)', pos: { x: 0, y: deckY - sag(0), z: 0 }, disp: dispMm },
-        { id: 'S-ABT-E', label: 'East Abutment Node', pos: { x: 150, y: deckY, z: 0 }, disp: dispMm * 0.24 },
+        { id: 'D-L1', label: 'Left Disp D-L1', pos: { x: -115, y: deckY - sag(-115), z: -36 }, disp: findCh('D-L1')?.value ?? dispMm * 0.45, color: colorForChannel(findCh('D-L1')) },
+        { id: 'D-L2', label: 'Left Disp D-L2', pos: { x: -50, y: deckY - sag(-50), z: -36 }, disp: findCh('D-L2')?.value ?? dispMm * 0.85, color: colorForChannel(findCh('D-L2')) },
+        { id: 'D-R2', label: 'Right Disp D-R2', pos: { x: 50, y: deckY - sag(50), z: 36 }, disp: findCh('D-R2')?.value ?? dispMm * 0.85, color: colorForChannel(findCh('D-R2')) },
+        { id: 'D-R3', label: 'Right Disp D-R3', pos: { x: 115, y: deckY - sag(115), z: 36 }, disp: findCh('D-R3')?.value ?? dispMm * 0.45, color: colorForChannel(findCh('D-R3')) },
+        { id: 'SG-L', label: 'Left Strain SG-L', pos: { x: -50, y: deckY - sag(-50) - 8, z: 36 }, disp: findCh('SG-L')?.value ?? 185, color: colorForChannel(findCh('SG-L')) },
+        { id: 'SG-R', label: 'Right Strain SG-R', pos: { x: 50, y: deckY - sag(50) - 8, z: -36 }, disp: findCh('SG-R')?.value ?? 185, color: colorForChannel(findCh('SG-R')) },
       ];
 
       return { edges, sensorNodes, cx, cy };
@@ -164,9 +196,9 @@ export const DigitalTwin3D: React.FC<{
     const zs = [-45, 45];
     const edges: Array<{ a: Vec3; b: Vec3; color: string; dashed?: boolean; width?: number }> = [];
 
-    const sway = (y: number) => {
+    const sway = (y: number, side: 'left' | 'right' = 'left') => {
       const hFrac = (y - levels[0]) / (levels[levels.length - 1] - levels[0]);
-      return hFrac * hFrac * deflScale * 6.5;
+      return hFrac * hFrac * deflScale * 6.5 * sideMultiplier(side);
     };
 
     // Undeformed reference frame (dashed)
@@ -190,23 +222,25 @@ export const DigitalTwin3D: React.FC<{
       const beamDeg = members[Math.min(l + 1, members.length - 1)]?.stiffness_degradation_pct ?? -6;
 
       for (const x of xs) {
+        const colSide: 'left' | 'right' = x < 0 ? 'left' : 'right';
         for (const z of zs) {
           edges.push({
-            a: { x: x + sway(y0), y: y0, z },
-            b: { x: x + sway(y1), y: y1, z },
-            color: colorForDegradation(colDeg),
+            a: { x: x + sway(y0, colSide), y: y0, z },
+            b: { x: x + sway(y1, colSide), y: y1, z },
+            color: colorForDegradation(colDeg, colSide),
             width: 3.0,
           });
         }
       }
 
       // Floor perimeter beams at y1
-      const dx1 = sway(y1);
+      const dxL = sway(y1, 'left');
+      const dxR = sway(y1, 'right');
       const pts: Vec3[] = [
-        { x: xs[0] + dx1, y: y1, z: zs[0] },
-        { x: xs[1] + dx1, y: y1, z: zs[0] },
-        { x: xs[1] + dx1, y: y1, z: zs[1] },
-        { x: xs[0] + dx1, y: y1, z: zs[1] },
+        { x: xs[0] + dxL, y: y1, z: zs[0] },
+        { x: xs[1] + dxR, y: y1, z: zs[0] },
+        { x: xs[1] + dxR, y: y1, z: zs[1] },
+        { x: xs[0] + dxL, y: y1, z: zs[1] },
       ];
       for (let i = 0; i < 4; i++) {
         edges.push({
@@ -218,14 +252,16 @@ export const DigitalTwin3D: React.FC<{
       }
     }
 
+    const findCh = (id: string) => channels10.find((c) => c.channel_id === id);
     const sensorNodes = [
-      { id: 'N-L1', label: 'Level 1 Column Base', pos: { x: xs[0] + sway(levels[1]), y: levels[1], z: zs[0] }, disp: dispMm * 0.22 },
-      { id: 'N-L3', label: 'Level 3 Girder Joint', pos: { x: xs[1] + sway(levels[3]), y: levels[3], z: zs[0] }, disp: dispMm * 0.68 },
-      { id: 'N-ROOF', label: 'Roof Slab Node (Max δ)', pos: { x: sway(levels[4]), y: levels[4], z: 0 }, disp: dispMm },
+      { id: 'D-L1', label: 'Left Disp D-L1', pos: { x: xs[0] + sway(levels[1], 'left'), y: levels[1], z: zs[0] }, disp: findCh('D-L1')?.value ?? dispMm * 0.22, color: colorForChannel(findCh('D-L1')) },
+      { id: 'D-L2', label: 'Left Disp D-L2', pos: { x: xs[0] + sway(levels[3], 'left'), y: levels[3], z: zs[0] }, disp: findCh('D-L2')?.value ?? dispMm * 0.68, color: colorForChannel(findCh('D-L2')) },
+      { id: 'D-R2', label: 'Right Disp D-R2', pos: { x: xs[1] + sway(levels[3], 'right'), y: levels[3], z: zs[1] }, disp: findCh('D-R2')?.value ?? dispMm * 0.68, color: colorForChannel(findCh('D-R2')) },
+      { id: 'D-R3', label: 'Right Disp D-R3', pos: { x: xs[1] + sway(levels[4], 'right'), y: levels[4], z: zs[0] }, disp: findCh('D-R3')?.value ?? dispMm, color: colorForChannel(findCh('D-R3')) },
     ];
 
     return { edges, sensorNodes, cx, cy };
-  }, [isBridge, dispMm, exaggeration, vibOsc, members]);
+  }, [isBridge, dispMm, exaggeration, vibOsc, members, applyAnomalyDeformation, affectedSide, channels10]);
 
   const projectedEdges = scene.edges.map((e) => ({
     ...e,
@@ -335,9 +371,17 @@ export const DigitalTwin3D: React.FC<{
           dragRef.current.active = false;
         }}
       >
-        <div className="absolute top-2.5 left-3 z-10 flex items-center gap-1.5 rounded bg-slate-950/75 px-2.5 py-1 font-mono text-[10px] text-slate-300">
+        <div className="absolute top-2.5 left-3 z-10 flex flex-wrap items-center gap-1.5 rounded bg-slate-950/80 px-2.5 py-1 font-mono text-[10px] text-slate-300">
           <Eye className="h-3 w-3 text-cyan-400" />
-          Drag to orbit 3D twin ({isBridge ? 'Composite Bridge Twin' : '4-Story RC Frame Twin'})
+          <span>Drag to orbit ({isBridge ? 'Composite Bridge Twin' : '4-Story RC Frame Twin'})</span>
+          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+            SIMULATED &bull; DISPLAY {exaggeration}×
+          </span>
+          {applyAnomalyDeformation && affectedSide && (
+            <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-[9px] font-semibold text-rose-200 uppercase">
+              {affectedSide} Anomaly Active
+            </span>
+          )}
         </div>
 
         <svg viewBox="0 0 520 330" className="h-72 w-full">
@@ -364,7 +408,7 @@ export const DigitalTwin3D: React.FC<{
                 cx={n.p.x}
                 cy={n.p.y}
                 r={selectedNode === idx ? 8 : 6}
-                fill={selectedNode === idx ? '#22d3ee' : '#0ea5e9'}
+                fill={(n as { color?: string }).color ?? (selectedNode === idx ? '#22d3ee' : '#0ea5e9')}
                 stroke="#050b16"
                 strokeWidth="2"
               />

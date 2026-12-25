@@ -1,0 +1,10 @@
+scenario,focus_channel,expected_diagnosis,actual_diagnosis,passed,affected_side,apply_to_3d_twin,abnormal_channels
+normal,D-L2,normal,normal,True,,False,
+missing_readings,D-L2,suspected_sensor_fault,suspected_sensor_fault,True,,False,D-L2
+sudden_spike,D-L2,suspected_sensor_fault,suspected_sensor_fault,True,,False,D-L2
+gradual_drift,D-R2,suspected_sensor_fault,suspected_sensor_fault,True,,False,D-R2
+stuck_at_zero,SG-L,suspected_sensor_fault,suspected_sensor_fault,True,,False,SG-L
+out_of_range,I-R,suspected_sensor_fault,suspected_sensor_fault,True,,False,I-R
+left_localized_defect,D-L2,possible_structural_anomaly,possible_structural_anomaly,True,left,True,"D-L1,D-L2,D-L3,SG-L,I-L"
+right_localized_defect,D-R2,possible_structural_anomaly,possible_structural_anomaly,True,right,True,"D-R1,D-R2,D-R3,SG-R,I-R"
+insufficient_data,D-L1,insufficient_data,insufficient_data,True,,False,"D-L1,D-L2,D-L3,D-R1,D-R2,D-R3,SG-L,SG-R,I-L,I-R"

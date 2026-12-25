@@ -72,19 +72,19 @@ test('apiClient attaches Authorization Bearer header from authTokenProvider', as
   assert.equal(emptyHeaders.Authorization, undefined);
 });
 
-test('LoginPage includes all OAuth providers, email flows, legal links, and backend JWT enforcement', () => {
+test('LoginPage provides honest Demo Login mode, removes broken OAuth UI, and keeps backend JWT enforcement', () => {
   const loginSrc = fs.readFileSync(path.resolve('src/components/LoginPage.tsx'), 'utf-8');
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf-8');
   const backendAuthSrc = fs.readFileSync(path.resolve('../backend/app/auth.py'), 'utf-8');
   const backendMainSrc = fs.readFileSync(path.resolve('../backend/app/main.py'), 'utf-8');
 
-  // Required headings & options
+  // Required headings, Demo Login button, honest notice, and email flows
   assert.ok(loginSrc.includes('Welcome to SSBT'));
   assert.ok(loginSrc.includes('Sign in to access the Structural Health Monitoring Dashboard.'));
-  assert.ok(loginSrc.includes('Continue with Google'));
-  assert.ok(loginSrc.includes('Continue with GitHub'));
-  assert.ok(loginSrc.includes('Continue with Microsoft'));
-  assert.ok(loginSrc.includes('Continue with Apple'));
+  assert.ok(loginSrc.includes('Demo Mode – Not Secure Authentication'));
+  assert.ok(loginSrc.includes('Demo Login'));
+  assert.ok(loginSrc.includes('onEnterDemo'));
+  assert.ok(!loginSrc.includes('Continue with Google'));
   assert.ok(loginSrc.includes('Continue with Email and Password'));
   assert.ok(loginSrc.includes('Forgot password?'));
   assert.ok(loginSrc.includes('Create Account / Sign Up'));
@@ -93,15 +93,17 @@ test('LoginPage includes all OAuth providers, email flows, legal links, and back
   assert.ok(loginSrc.includes('Hide password'));
   assert.ok(loginSrc.includes('Show password'));
 
-  // App gating, profile display, recovery & sign out
-  assert.ok(appSrc.includes('if (!session || passwordRecovery)'));
+  // App gating, Demo Mode session handling, profile display & sign out
+  assert.ok(appSrc.includes('ssbt_demo_mode'));
+  assert.ok(appSrc.includes('if ((!session && !demoMode) || passwordRecovery)'));
+  assert.ok(appSrc.includes('Demo Mode – Not Secure Authentication'));
   assert.ok(appSrc.includes('getUserProfile'));
   assert.ok(appSrc.includes('userProfile.avatarUrl'));
   assert.ok(appSrc.includes('userProfile.fullName'));
   assert.ok(appSrc.includes('userProfile.email'));
   assert.ok(appSrc.includes('Sign Out'));
 
-  // Backend JWT protection
+  // Backend JWT protection remains strictly fail-closed
   assert.ok(backendAuthSrc.includes('require_authenticated_user'));
   assert.ok(backendAuthSrc.includes('HTTP_401_UNAUTHORIZED'));
   assert.ok(backendMainSrc.includes('Depends(require_authenticated_user)'));

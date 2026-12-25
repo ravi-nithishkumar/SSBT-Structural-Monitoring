@@ -26,9 +26,22 @@ from .schemas import (
 )
 from .services.ai_models import HAS_TF, train_and_predict_deformation
 from .services.fem import evaluate_fem_model
+from .services.fem_validation import (
+    DEFAULT_INERTIA_M4,
+    DEFAULT_LENGTH_M,
+    DEFAULT_TIP_LOAD_N,
+    DEFAULT_YOUNGS_MODULUS_PA,
+    compute_commissioning_transfer,
+    run_transfer_ablation_experiment,
+    solve_cantilever_fem,
+)
 from .services.health import classify_health_status, summarize_health
 from .services.pdf_report import generate_shm_pdf_report
 from .services.self_learning import evaluate_quarantine_readings
+from .services.sensor_diagnostics import (
+    diagnose_10ch_health,
+    generate_10ch_dataset,
+)
 from .services.ssbt import compute_existing_baseline, compute_response_deviation, compute_ssbt_transfer
 
 
@@ -626,6 +639,56 @@ def acknowledge_alert(
             (alert_id, structure_id),
         )
         return {"status": "acknowledged", "alert_id": alert_id}
+
+
+@app.get("/api/structures/{structure_id}/diagnostics/simulate")
+def simulate_digital_twin_diagnostics(
+    structure_id: str,
+    scenario: str = "normal",
+    load_n: float = DEFAULT_TIP_LOAD_N,
+    stiffness_pct: float = 100.0,
+    fault_channel: str = "D-L2",
+    seed: int = 42,
+    _user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    """Run integrated FEM + 10-channel diagnostics + SSBT transfer ablation (simulated)."""
+    with db_session() as conn:
+        _get_structure_or_404(conn, structure_id)
+
+    stiff_factor = max(0.3, min(1.2, stiffness_pct / 100.0))
+    fem_res = solve_cantilever_fem(
+        length_m=DEFAULT_LENGTH_M,
+        youngs_modulus_pa=DEFAULT_YOUNGS_MODULUS_PA * stiff_factor,
+        tip_load_n=max(0.0, load_n),
+        inertia_m4=DEFAULT_INERTIA_M4,
+        n_elements=10,
+    )
+    dataset = generate_10ch_dataset(
+        scenario=scenario,  # type: ignore[arg-type]
+        seed=seed,
+        fault_channel=fault_channel,
+    )
+    diag = diagnose_10ch_health(dataset)
+    ablation = run_transfer_ablation_experiment(seed=seed)
+    transfer = compute_commissioning_transfer(2.222222, 2.3287)
+
+    # Latest numeric value per channel for 10-channel status table
+    latest_channels: Dict[str, float | None] = {}
+    for ch_id, arr in dataset.items():
+        val = float(arr[-1])
+        latest_channels[ch_id] = None if val != val else round(val, 4)
+
+    return {
+        "structure_id": structure_id,
+        "scenario": scenario,
+        "is_simulated": True,
+        "fem_response": fem_res,
+        "transfer_summary": transfer,
+        "ablation": ablation,
+        "diagnostics": diag,
+        "latest_channel_values": latest_channels,
+        "disclaimer": "SIMULATED DIGITAL TWIN DATA ONLY — Not connected to physical field sensors.",
+    }
 
 
 @app.get("/api/structures/{structure_id}/reports/pdf")

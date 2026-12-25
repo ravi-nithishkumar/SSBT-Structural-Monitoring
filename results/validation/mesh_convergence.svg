@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" font-family="Segoe UI, Arial, sans-serif">
+<rect width="760" height="400" fill="#0a1628"/>
+<text x="380.0" y="28" fill="#f8fafc" font-size="16" font-weight="600" text-anchor="middle">Cantilever Beam FEM Mesh Convergence (L=0.5m, E=30GPa, P=500N)</text>
+<line x1="72" y1="338.0" x2="728" y2="338.0" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="342.0" fill="#94a3b8" font-size="11" text-anchor="end">1.2222</text>
+<line x1="72" y1="280.8" x2="728" y2="280.8" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="284.8" fill="#94a3b8" font-size="11" text-anchor="end">1.6222</text>
+<line x1="72" y1="223.6" x2="728" y2="223.6" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="227.6" fill="#94a3b8" font-size="11" text-anchor="end">2.0222</text>
+<line x1="72" y1="166.4" x2="728" y2="166.4" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="170.4" fill="#94a3b8" font-size="11" text-anchor="end">2.4222</text>
+<line x1="72" y1="109.2" x2="728" y2="109.2" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="113.2" fill="#94a3b8" font-size="11" text-anchor="end">2.8222</text>
+<line x1="72" y1="52.0" x2="728" y2="52.0" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="56.0" fill="#94a3b8" font-size="11" text-anchor="end">3.2222</text>
+<line x1="72.0" y1="52" x2="72.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="72.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">2</text>
+<line x1="144.9" y1="52" x2="144.9" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="144.9" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">4</text>
+<line x1="290.7" y1="52" x2="290.7" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="290.7" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">8</text>
+<line x1="363.6" y1="52" x2="363.6" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="363.6" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">10</text>
+<line x1="728.0" y1="52" x2="728.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="728.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">20</text>
+<line x1="72" y1="52" x2="72" y2="338" stroke="#64748b" stroke-width="1.5"/>
+<line x1="72" y1="338" x2="728" y2="338" stroke="#64748b" stroke-width="1.5"/>
+<text x="400.0" y="382" fill="#cbd5e1" font-size="12" text-anchor="middle">Number of Euler-Bernoulli Elements</text>
+<text x="18" y="195.0" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 195.0)">Tip Deflection (mm)</text>
+<polyline fill="none" stroke="#22d3ee" stroke-width="2.5" points="72.0,195.0 144.9,195.0 290.7,195.0 363.6,195.0 728.0,195.0"/>
+<circle cx="72.0" cy="195.0" r="4" fill="#22d3ee"/>
+<circle cx="144.9" cy="195.0" r="4" fill="#22d3ee"/>
+<circle cx="290.7" cy="195.0" r="4" fill="#22d3ee"/>
+<circle cx="363.6" cy="195.0" r="4" fill="#22d3ee"/>
+<circle cx="728.0" cy="195.0" r="4" fill="#22d3ee"/>
+<rect x="72" y="38" width="12" height="3" fill="#22d3ee"/>
+<text x="90" y="43" fill="#e2e8f0" font-size="11">FEM Tip Deflection</text>
+<polyline fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 4" points="72.0,195.0 144.9,195.0 290.7,195.0 363.6,195.0 728.0,195.0"/>
+<circle cx="72.0" cy="195.0" r="4" fill="#f59e0b"/>
+<circle cx="144.9" cy="195.0" r="4" fill="#f59e0b"/>
+<circle cx="290.7" cy="195.0" r="4" fill="#f59e0b"/>
+<circle cx="363.6" cy="195.0" r="4" fill="#f59e0b"/>
+<circle cx="728.0" cy="195.0" r="4" fill="#f59e0b"/>
+<rect x="282" y="38" width="12" height="3" fill="#f59e0b"/>
+<text x="300" y="43" fill="#e2e8f0" font-size="11">Analytical (2.222222 mm)</text>
+</svg>

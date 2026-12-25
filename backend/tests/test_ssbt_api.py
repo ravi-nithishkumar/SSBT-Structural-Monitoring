@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,16 +15,43 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def client(tmp_path: Path):
     db_file = tmp_path / "test_ssbt.db"
+    test_secret = secrets.token_urlsafe(32)
     os.environ["SSBT_DB_PATH"] = str(db_file)
-    from app import database
+    os.environ["SUPABASE_JWT_SECRET"] = test_secret
+
+    from app import auth, database
 
     database.DB_PATH = db_file
     database.init_db()
+    auth.SUPABASE_JWT_SECRET = test_secret
 
     from app.main import app
 
+    token = jwt.encode(
+        {
+            "sub": "pytest-user-001",
+            "aud": "authenticated",
+            "email": "tester@ssbt.local",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=15),
+        },
+        test_secret,
+        algorithm="HS256",
+    )
+
     with TestClient(app) as tc:
+        tc.headers.update({"Authorization": f"Bearer {token}"})
         yield tc
+
+
+def test_unauthenticated_requests_are_rejected(client: TestClient):
+    res_health = client.get("/api/health", headers={"Authorization": ""})
+    assert res_health.status_code == 200
+
+    res_structs = client.get("/api/structures", headers={"Authorization": ""})
+    assert res_structs.status_code == 401
+
+    res_dash = client.get("/api/structures/STR-NEW-001/dashboard", headers={"Authorization": ""})
+    assert res_dash.status_code == 401
 
 
 def test_health_and_seeded_structures(client: TestClient):
@@ -131,3 +161,31 @@ def test_pdf_report_generation(client: TestClient):
     assert res.status_code == 200
     assert res.headers["content-type"] == "application/pdf"
     assert res.content[:4] == b"%PDF"
+
+
+def test_digital_twin_diagnostics_endpoint(client: TestClient):
+    unauth = client.get(
+        "/api/structures/STR-NEW-001/diagnostics/simulate",
+        headers={"Authorization": ""},
+    )
+    assert unauth.status_code == 401
+
+    spike = client.get(
+        "/api/structures/STR-NEW-001/diagnostics/simulate?scenario=sudden_spike&fault_channel=D-L2"
+    )
+    assert spike.status_code == 200
+    body_spike = spike.json()
+    assert body_spike["is_simulated"] is True
+    assert len(body_spike["latest_channel_values"]) == 10
+    assert body_spike["diagnostics"]["diagnosis"] == "suspected_sensor_fault"
+    assert body_spike["diagnostics"]["apply_to_3d_twin"] is False
+
+    left = client.get(
+        "/api/structures/STR-NEW-001/diagnostics/simulate?scenario=left_localized_defect&stiffness_pct=80"
+    )
+    assert left.status_code == 200
+    body_left = left.json()
+    assert body_left["diagnostics"]["diagnosis"] == "possible_structural_anomaly"
+    assert body_left["diagnostics"]["apply_to_3d_twin"] is True
+    assert body_left["diagnostics"]["affected_side"] == "left"
+    assert body_left["fem_response"]["fem_tip_mm"] == pytest.approx(2.777778, rel=1e-4)

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400" font-family="Segoe UI, Arial, sans-serif">
+<rect width="760" height="400" fill="#0a1628"/>
+<text x="380.0" y="28" fill="#f8fafc" font-size="16" font-weight="600" text-anchor="middle">Stiffness Degradation Response (100% to 60% EI)</text>
+<line x1="72" y1="338.0" x2="728" y2="338.0" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="342.0" fill="#94a3b8" font-size="11" text-anchor="end">2.1037</text>
+<line x1="72" y1="280.8" x2="728" y2="280.8" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="284.8" fill="#94a3b8" font-size="11" text-anchor="end">2.4474</text>
+<line x1="72" y1="223.6" x2="728" y2="223.6" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="227.6" fill="#94a3b8" font-size="11" text-anchor="end">2.7911</text>
+<line x1="72" y1="166.4" x2="728" y2="166.4" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="170.4" fill="#94a3b8" font-size="11" text-anchor="end">3.1348</text>
+<line x1="72" y1="109.2" x2="728" y2="109.2" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="113.2" fill="#94a3b8" font-size="11" text-anchor="end">3.4785</text>
+<line x1="72" y1="52.0" x2="728" y2="52.0" stroke="#1e293b" stroke-dasharray="4 4"/>
+<text x="64" y="56.0" fill="#94a3b8" font-size="11" text-anchor="end">3.8222</text>
+<line x1="728.0" y1="52" x2="728.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="728.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">100</text>
+<line x1="564.0" y1="52" x2="564.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="564.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">90</text>
+<line x1="400.0" y1="52" x2="400.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="400.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">80</text>
+<line x1="236.0" y1="52" x2="236.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="236.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">70</text>
+<line x1="72.0" y1="52" x2="72.0" y2="338" stroke="#1e293b" stroke-dasharray="2 4"/>
+<text x="72.0" y="356" fill="#94a3b8" font-size="11" text-anchor="middle">60</text>
+<line x1="72" y1="52" x2="72" y2="338" stroke="#64748b" stroke-width="1.5"/>
+<line x1="72" y1="338" x2="728" y2="338" stroke="#64748b" stroke-width="1.5"/>
+<text x="400.0" y="382" fill="#cbd5e1" font-size="12" text-anchor="middle">Retained Stiffness (%)</text>
+<text x="18" y="195.0" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 195.0)">Tip Deflection (mm)</text>
+<polyline fill="none" stroke="#10b981" stroke-width="2.5" points="728.0,318.3 564.0,277.2 400.0,225.8 236.0,159.8 72.0,71.7"/>
+<circle cx="728.0" cy="318.3" r="4" fill="#10b981"/>
+<circle cx="564.0" cy="277.2" r="4" fill="#10b981"/>
+<circle cx="400.0" cy="225.8" r="4" fill="#10b981"/>
+<circle cx="236.0" cy="159.8" r="4" fill="#10b981"/>
+<circle cx="72.0" cy="71.7" r="4" fill="#10b981"/>
+<rect x="72" y="38" width="12" height="3" fill="#10b981"/>
+<text x="90" y="43" fill="#e2e8f0" font-size="11">FEM Tip Deflection</text>
+<polyline fill="none" stroke="#a78bfa" stroke-width="2.5" stroke-dasharray="6 4" points="728.0,318.3 564.0,277.2 400.0,225.8 236.0,159.8 72.0,71.7"/>
+<circle cx="728.0" cy="318.3" r="4" fill="#a78bfa"/>
+<circle cx="564.0" cy="277.2" r="4" fill="#a78bfa"/>
+<circle cx="400.0" cy="225.8" r="4" fill="#a78bfa"/>
+<circle cx="236.0" cy="159.8" r="4" fill="#a78bfa"/>
+<circle cx="72.0" cy="71.7" r="4" fill="#a78bfa"/>
+<rect x="282" y="38" width="12" height="3" fill="#a78bfa"/>
+<text x="300" y="43" fill="#e2e8f0" font-size="11">Theoretical (delta0 / alpha)</text>
+</svg>

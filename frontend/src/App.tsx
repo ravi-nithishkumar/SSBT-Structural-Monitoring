@@ -61,9 +61,18 @@ const NAV_ITEMS = [
   { id: 'validation', label: '11. Research Validation', icon: FlaskConical },
 ];
 
+const DEMO_SESSION_KEY = 'ssbt_demo_mode';
+
 export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [session, setSession] = useState<Session | null>(null);
+  const [demoMode, setDemoMode] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.sessionStorage.getItem(DEMO_SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [passwordRecovery, setPasswordRecovery] = useState<boolean>(false);
   const [showLanding, setShowLanding] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<string>('overview');
@@ -108,8 +117,26 @@ export default function App() {
     };
   }, []);
 
+  const handleEnterDemo = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(DEMO_SESSION_KEY, 'true');
+    } catch {
+      // Ignore storage restrictions
+    }
+    setDemoMode(true);
+    setPasswordRecovery(false);
+    setShowLanding(false);
+    navigateAuthRoute('dashboard');
+  }, []);
+
   const handleSignOut = useCallback(async () => {
     await signOutUser();
+    try {
+      window.sessionStorage.removeItem(DEMO_SESSION_KEY);
+    } catch {
+      // Ignore storage restrictions
+    }
+    setDemoMode(false);
     setSession(null);
     setStructures([]);
     setDashboard(null);
@@ -141,12 +168,12 @@ export default function App() {
   }, [handleSignOut]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session && !demoMode) return;
     loadData(selectedId);
-  }, [session, selectedId, loadData]);
+  }, [session, demoMode, selectedId, loadData]);
 
   const handleRefresh = async () => {
-    if (!session) return;
+    if (!session && !demoMode) return;
     await loadData(selectedId);
   };
 
@@ -155,17 +182,19 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#060d1a] text-sm text-slate-300">
-        Verifying secure session...
+        Verifying session...
       </div>
     );
   }
 
-  if (!session || passwordRecovery) {
+  if ((!session && !demoMode) || passwordRecovery) {
     return (
       <LoginPage
         initialMode={passwordRecovery ? 'recovery' : 'signin'}
+        onEnterDemo={handleEnterDemo}
         onAuthenticated={async () => {
           const next = await getCurrentSession();
+          setDemoMode(false);
           setPasswordRecovery(false);
           setSession(next);
           setShowLanding(false);
@@ -174,7 +203,14 @@ export default function App() {
     );
   }
 
-  const userProfile = getUserProfile(session.user);
+  const userProfile = session
+    ? getUserProfile(session.user)
+    : {
+        fullName: 'Demo Researcher',
+        email: 'demo-mode@local-sandbox',
+        avatarUrl: null,
+        provider: 'demo',
+      };
   const userInitials = userProfile.fullName
     .split(/\s+/)
     .slice(0, 2)
@@ -284,7 +320,18 @@ export default function App() {
             <BookOpen className="h-3.5 w-3.5" />
             Math Formulation &amp; Docs
           </button>
-          <div className="rounded-lg border border-emerald-500/25 bg-emerald-950/20 px-3 py-2 text-slate-300">
+          <div
+            className={`rounded-lg border px-3 py-2 text-slate-300 ${
+              demoMode
+                ? 'border-amber-500/35 bg-amber-950/25'
+                : 'border-emerald-500/25 bg-emerald-950/20'
+            }`}
+          >
+            {demoMode && (
+              <div className="mb-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-center text-[9px] font-bold tracking-wide text-amber-300 uppercase">
+                Demo Mode – Not Secure Authentication
+              </div>
+            )}
             <div className="flex items-center gap-2.5">
               {userProfile.avatarUrl ? (
                 <img
